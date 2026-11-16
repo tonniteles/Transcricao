@@ -1,0 +1,28 @@
+import shutil
+import subprocess
+
+import numpy as np
+
+SAMPLE_RATE = 16000
+
+
+def carregar_audio(caminho: str) -> np.ndarray:
+    """Decodifica qualquer formato suportado pelo ffmpeg para float32 mono 16 kHz."""
+    if shutil.which("ffmpeg") is None:
+        raise RuntimeError("ffmpeg não encontrado no PATH. Instale com: winget install Gyan.FFmpeg")
+
+    cmd = [
+        "ffmpeg", "-nostdin", "-v", "error",
+        "-i", caminho,
+        "-f", "s16le", "-acodec", "pcm_s16le",
+        "-ac", "1", "-ar", str(SAMPLE_RATE),
+        "-",
+    ]
+    proc = subprocess.run(cmd, capture_output=True)
+    if proc.returncode != 0:
+        raise ValueError(f"Falha ao decodificar o áudio: {proc.stderr.decode(errors='ignore').strip()}")
+
+    audio = np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+    if audio.size == 0:
+        raise ValueError("Arquivo de áudio vazio ou sem trilha de áudio.")
+    return audio

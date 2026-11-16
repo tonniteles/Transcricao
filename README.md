@@ -1,1 +1,242 @@
 # Trascricao
+
+Transcrição + diarização (quem falou o quê) de arquivos de áudio, 100% local na GPU,
+com API HTTP (FastAPI) e linha de comando.
+
+- Transcrição: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (`large-v3-turbo` por padrão)
+- Diarização: [pyannote.audio](https://github.com/pyannote/pyannote-audio)
+
+## Requisitos
+
+- GPU NVIDIA com ≥ 4 GB de VRAM (alvo: RTX 3050) e driver **≥ 528** no Windows / **≥ 525** no Linux (CUDA 12.x)
+- **Python 3.11, 3.12 ou 3.13** (o 3.14 ainda não tem suporte completo de torch/pyannote)
+- **ffmpeg** no PATH: `winget install Gyan.FFmpeg` (Windows) / `sudo apt install ffmpeg` (Linux)
+- Linux: veja a seção da sua distro (Debian e Ubuntu têm passos diferentes para driver e Python)
+- Conta no Hugging Face com os termos aceitos em
+  [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1)
+  e um [token de acesso](https://huggingface.co/settings/tokens)
+
+## Instalação (Windows / PowerShell)
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# PyTorch com CUDA 12.6
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
+pip install -r requirements.txt
+
+copy .env.example .env   # e preencha HF_TOKEN
+```
+
+## Instalação (Linux – Debian 12/13)
+
+No Debian o driver fica nos componentes `contrib`/`non-free` (desabilitados por padrão).
+O Python 3.13 que já vem no Debian 13 é usado direto (no Debian 12 é o 3.11, também suportado).
+
+### 0. Preparação
+
+```bash
+# (opcional) corrige o aviso "sudo: unable to resolve host <nome>"
+echo "127.0.1.1 $(hostname)" | sudo tee -a /etc/hosts
+
+# A GPU precisa aparecer aqui. Em VM, é necessário PCI passthrough da placa.
+lspci | grep -i nvidia
+```
+
+### 1. Habilitar os repositórios `contrib` e `non-free`
+
+Verifique qual arquivo de repositórios seu sistema usa:
+
+```bash
+cat /etc/apt/sources.list.d/debian.sources
+```
+
+- **Se o arquivo existir** (padrão em instalações novas do Debian 13 – Trixie), edite-o:
+
+  ```bash
+  sudo nano /etc/apt/sources.list.d/debian.sources
+  ```
+
+  e garanta que **todas** as linhas `Components:` fiquem assim:
+
+  ```text
+  Components: main contrib non-free non-free-firmware
+  ```
+
+- **Se você usa o formato antigo** (`/etc/apt/sources.list`, comum no Debian 12 ou em upgrades):
+
+  ```bash
+  sudo nano /etc/apt/sources.list
+  ```
+
+  e adicione `contrib non-free non-free-firmware` ao final de cada linha `deb` do trixie
+  (ou do bookworm, no Debian 12). Exemplo:
+
+  ```text
+  deb http://deb.debian.org/debian trixie main contrib non-free non-free-firmware
+  ```
+
+### 2. Instalar os cabeçalhos do kernel e o driver NVIDIA
+
+Pule esta etapa se `nvidia-smi` já mostrar a GPU.
+
+```bash
+# Atualize a lista de pacotes
+sudo apt update
+
+# Headers do kernel em uso (necessários para compilar o módulo da RTX 3050)
+sudo apt install linux-headers-$(uname -r)
+
+# Driver NVIDIA e firmware
+sudo apt install nvidia-driver firmware-misc-nonfree
+
+sudo reboot
+```
+
+Após reiniciar, confira:
+
+```bash
+nvidia-smi
+```
+
+> Com **Secure Boot** ligado, aceite o cadastro da chave MOK na tela azul do boot
+> (ou desligue o Secure Boot), senão o módulo `nvidia` não carrega.
+
+### 3. ffmpeg, ambiente Python e dependências
+
+O Debian 13 já vem com o **Python 3.13**, que é usado diretamente.
+
+```bash
+# ffmpeg e o módulo venv do Python do sistema
+sudo apt install -y ffmpeg python3-venv python3-pip
+
+python3 --version          # deve mostrar Python 3.13.x
+python3 -m venv .venv
+source .venv/bin/activate
+
+# PyTorch com CUDA 12.6
+pip install --upgrade pip
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
+pip install -r requirements.txt
+
+cp .env.example .env     # e preencha HF_TOKEN
+```
+
+## Instalação (Linux – Ubuntu)
+
+```bash
+# Driver NVIDIA (>= 525) — pule se `nvidia-smi` já mostrar a GPU
+sudo ubuntu-drivers install            # ou: sudo apt install nvidia-driver-550
+sudo reboot
+
+# Python 3.12, venv e ffmpeg
+sudo apt update
+sudo apt install -y python3.12 python3.12-venv ffmpeg
+# Se o python3.12 não estiver no repositório (ex.: Ubuntu 22.04):
+#   sudo add-apt-repository ppa:deadsnakes/ppa && sudo apt update
+#   sudo apt install -y python3.12 python3.12-venv
+
+python3.12 -m venv .venv
+source .venv/bin/activate
+
+# PyTorch com CUDA 12.6
+pip install --upgrade pip
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
+pip install -r requirements.txt
+
+cp .env.example .env     # e preencha HF_TOKEN
+```
+
+> Em outras distros (Fedora, Arch…) instale o driver NVIDIA, `python3.12` e `ffmpeg` pelo
+> gerenciador de pacotes; os passos de venv/pip são os mesmos.
+
+Confira a GPU (qualquer sistema):
+
+```bash
+nvidia-smi
+python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+```
+
+Se o faster-whisper reclamar de `libcudnn` / `libcublas` no Linux, aponte para as libs
+instaladas junto com o PyTorch:
+
+```bash
+export LD_LIBRARY_PATH=$(python -c "import os, nvidia.cublas.lib, nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + ':' + os.path.dirname(nvidia.cudnn.lib.__file__))")
+```
+
+## Uso
+
+### Linha de comando
+
+Ative o ambiente antes (`.\.venv\Scripts\Activate.ps1` no Windows, `source .venv/bin/activate` no Linux).
+
+```bash
+python transcrever.py reuniao.mp3                       # gera saidas/reuniao.txt
+python transcrever.py reuniao.mp3 --formato todos       # txt, json e srt
+python transcrever.py reuniao.mp3 --speakers 2          # número de locutores conhecido
+```
+
+### API
+
+```bash
+uvicorn app.api:app --host 127.0.0.1 --port 8000
+```
+
+Documentação interativa: http://127.0.0.1:8000/docs
+
+Windows (PowerShell):
+
+```powershell
+curl.exe -F "arquivo=@reuniao.mp3" -F "num_speakers=2" http://127.0.0.1:8000/transcrever
+curl.exe -F "arquivo=@reuniao.mp3" -F "formato=txt" http://127.0.0.1:8000/transcrever
+```
+
+Linux:
+
+```bash
+curl -F "arquivo=@reuniao.mp3" -F "num_speakers=2" http://127.0.0.1:8000/transcrever
+curl -F "arquivo=@reuniao.mp3" -F "formato=txt" http://127.0.0.1:8000/transcrever
+```
+
+Campos do formulário (`POST /transcrever`):
+
+| campo | descrição |
+|---|---|
+| `arquivo` | áudio (mp3, wav, m4a, ogg, mp4…) — obrigatório |
+| `idioma` | `pt`, `en`… (padrão do `.env`) |
+| `num_speakers` | número exato de locutores |
+| `min_speakers` / `max_speakers` | faixa de locutores |
+| `formato` | `json` (padrão), `txt` ou `srt` |
+
+Exemplo de resposta JSON:
+
+```json
+{
+  "duracao": 63.4,
+  "tempo_processamento": 5.1,
+  "idioma": "pt",
+  "locutores": ["SPEAKER_00", "SPEAKER_01"],
+  "falas": [
+    {"speaker": "SPEAKER_00", "start": 0.52, "end": 4.1, "text": "Bom dia, tudo bem?"},
+    {"speaker": "SPEAKER_01", "start": 4.6, "end": 6.0, "text": "Tudo ótimo."}
+  ]
+}
+```
+
+## Configuração (`.env`)
+
+| variável | padrão | observação |
+|---|---|---|
+| `MODEL_NAME` | `large-v3-turbo` | `small`, `medium`, `large-v3`… |
+| `COMPUTE_TYPE` | `float16` | `int8_float16` economiza VRAM |
+| `LANGUAGE` | `pt` | vazio = detecção automática |
+| `DIARIZATION_MODEL` | `pyannote/speaker-diarization-community-1` | ou `pyannote/speaker-diarization-3.1` |
+
+### VRAM da RTX 3050
+
+| versão da placa | sugestão |
+|---|---|
+| 8 GB (desktop) | padrão: `large-v3-turbo` + `float16` |
+| 6 GB (desktop) / 4 GB (notebook) | `large-v3-turbo` + `COMPUTE_TYPE=int8_float16` |
+| deu `CUDA out of memory` | `COMPUTE_TYPE=int8_float16` e `BEAM_SIZE=1`, ou `MODEL_NAME=medium`/`small` |

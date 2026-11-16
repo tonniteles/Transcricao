@@ -1,0 +1,9 @@
+# Instale o PyTorch com CUDA 12.6 ANTES (RTX 3050 / série 30):
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
+faster-whisper>=1.1
+pyannote.audio>=3.3
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+pydantic-settings>=2.4
+numpy

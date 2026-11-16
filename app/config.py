@@ -1,0 +1,21 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # Transcrição (faster-whisper)
+    model_name: str = "large-v3-turbo"
+    device: str = "cuda"
+    compute_type: str = "float16"
+    language: str | None = "pt"  # vazio/None = detecção automática
+    beam_size: int = 5
+
+    # Diarização (pyannote)
+    hf_token: str | None = None
+    diarization_model: str = "pyannote/speaker-diarization-community-1"
+    min_speakers: int | None = None
+    max_speakers: int | None = None
+
+
+settings = Settings()
