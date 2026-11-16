@@ -298,9 +298,16 @@ O nome da máquina não está no `/etc/hosts` (inofensivo). Corrija com:
 echo "127.0.1.1 $(hostname)" | sudo tee -a /etc/hosts
 ```
 
-### `libcudnn` / `libcublas` não encontrada (Linux)
+### `Library libcublas.so.12 is not found` / `libcudnn` não encontrada (Linux)
 
-Aponte para as bibliotecas instaladas junto com o PyTorch:
+O faster-whisper usa cuBLAS/cuDNN do **CUDA 12**. Elas vêm no `requirements.txt` e o projeto
+as carrega sozinho (`app/cuda_libs.py`). Se o erro aparecer, instale-as e reinicie o `uvicorn`:
+
+```bash
+pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12>=9,<10"
+```
+
+Se ainda assim falhar, exporte o caminho manualmente antes de subir o servidor:
 
 ```bash
 export LD_LIBRARY_PATH=$(python -c "import os, nvidia.cublas.lib, nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + ':' + os.path.dirname(nvidia.cudnn.lib.__file__))")

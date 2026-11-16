@@ -7,3 +7,6 @@ uvicorn[standard]>=0.30
 python-multipart>=0.0.9
 pydantic-settings>=2.4
 numpy
+# cuBLAS/cuDNN do CUDA 12 usados pelo faster-whisper (CTranslate2) no Linux
+nvidia-cublas-cu12; sys_platform == "linux"
+nvidia-cudnn-cu12>=9,<10; sys_platform == "linux"

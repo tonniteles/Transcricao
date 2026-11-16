@@ -1,9 +1,14 @@
 from dataclasses import dataclass
 
 import numpy as np
-from faster_whisper import WhisperModel
 
-from app.config import settings
+from app import cuda_libs
+
+cuda_libs.carregar()  # precisa vir antes de importar o faster-whisper
+
+from faster_whisper import WhisperModel  # noqa: E402
+
+from app.config import settings  # noqa: E402
 
 
 @dataclass
