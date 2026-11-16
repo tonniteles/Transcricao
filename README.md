@@ -141,32 +141,41 @@ pip install -r requirements.txt
 cp .env.example .env     # e preencha HF_TOKEN
 ```
 
-## Instalação (Linux – Ubuntu)
+> **`No space left on device` no `pip install`?** O `/tmp` (tmpfs, em memória) encheu com os
+> pacotes grandes do PyTorch/CUDA. Veja [pip: `/tmp` cheio](#pip-no-space-left-on-device-tmp-tmpfs-cheio).
+
+## Instalação (Linux – Ubuntu / Debian)
 
 ```bash
-# Driver NVIDIA (>= 525) — pule se `nvidia-smi` já mostrar a GPU
-sudo ubuntu-drivers install            # ou: sudo apt install nvidia-driver-550
+# Driver NVIDIA — pule se `nvidia-smi` já mostrar a GPU
+#   Ubuntu: sudo ubuntu-drivers install
+#   Debian: siga o passo 2 da seção "Instalação (Linux – Debian 12/13)" (repositório da NVIDIA)
 sudo reboot
 
-# Python 3.12, venv e ffmpeg
+# Python 3.13, venv e ffmpeg
 sudo apt update
-sudo apt install -y python3.12 python3.12-venv ffmpeg
-# Se o python3.12 não estiver no repositório (ex.: Ubuntu 22.04):
+sudo apt install -y python3.13 python3.13-venv ffmpeg
+# Se o python3.13 não estiver no repositório (ex.: Ubuntu 22.04/24.04):
 #   sudo add-apt-repository ppa:deadsnakes/ppa && sudo apt update
-#   sudo apt install -y python3.12 python3.12-venv
+#   sudo apt install -y python3.13 python3.13-venv
 
-python3.12 -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate
 
 # PyTorch com CUDA 12.6
 pip install --upgrade pip
 pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
-pip install -r requirements.txt
+
+# Dependências do projeto usando uma pasta temporária em disco
+# (evita "No space left on device" quando o /tmp é tmpfs pequeno)
+mkdir -p ~/pip_tmp ~/pip_cache
+TMPDIR=~/pip_tmp pip install --cache-dir=~/pip_cache -r requirements.txt
+rm -rf ~/pip_tmp ~/pip_cache
 
 cp .env.example .env     # e preencha HF_TOKEN
 ```
 
-> Em outras distros (Fedora, Arch…) instale o driver NVIDIA, `python3.12` e `ffmpeg` pelo
+> Em outras distros (Fedora, Arch…) instale o driver NVIDIA, `python3.13` e `ffmpeg` pelo
 > gerenciador de pacotes; os passos de venv/pip são os mesmos.
 
 Confira a GPU (qualquer sistema):
@@ -197,6 +206,9 @@ uvicorn app.api:app --host 127.0.0.1 --port 8000
 ```
 
 Documentação interativa: http://127.0.0.1:8000/docs
+
+📘 **Guia completo de consumo da API** (endpoints, parâmetros, respostas, erros e exemplos em
+curl, Python, JavaScript e PHP): [docs/API.md](docs/API.md)
 
 Windows (PowerShell):
 
@@ -236,6 +248,32 @@ Exemplo de resposta JSON:
   ]
 }
 ```
+
+## Rodar como serviço (Linux / systemd)
+
+O arquivo [`deploy/trascricao.service`](deploy/trascricao.service) sobe a API automaticamente no
+boot e a reinicia em caso de falha. Ele assume o projeto em `/opt/trascricao` e o usuário
+`gigalink` — ajuste `User`, `Group`, `WorkingDirectory` e `ExecStart` se for diferente.
+
+```bash
+sudo cp /opt/trascricao/deploy/trascricao.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now trascricao
+```
+
+Comandos úteis:
+
+```bash
+systemctl status trascricao          # estado do serviço
+journalctl -u trascricao -f          # logs em tempo real
+sudo systemctl restart trascricao    # reiniciar (ex.: após git pull ou mudar o .env)
+sudo systemctl stop trascricao       # parar
+curl http://127.0.0.1:8000/health    # deve retornar "modelos_carregados": true
+```
+
+> Pare o `uvicorn` que estiver rodando no terminal antes de iniciar o serviço (mesma porta 8000).
+> Para aceitar requisições de outras máquinas, troque `--host 127.0.0.1` por `--host 0.0.0.0`
+> no `ExecStart` e libere a porta no firewall — a API não tem autenticação, use só em rede confiável.
 
 ## Configuração (`.env`)
 
@@ -284,6 +322,20 @@ No Linux, `LANGUAGE` é uma variável de locale do sistema e tem prioridade sobr
 O idioma agora é configurado em `WHISPER_LANGUAGE`: troque no seu `.env` a linha
 `LANGUAGE=pt` por `WHISPER_LANGUAGE=pt` e reinicie o `uvicorn`. Também dá para enviar o
 idioma por requisição: `-F "idioma=pt"`.
+
+### pip: `No space left on device` (`/tmp` tmpfs cheio)
+
+Os pacotes do PyTorch/CUDA têm vários GB e o pip os descompacta no `/tmp`, que em muitos
+sistemas é um tmpfs (em memória) pequeno. Use uma pasta temporária provisória no disco:
+
+```bash
+mkdir -p ~/pip_tmp ~/pip_cache
+TMPDIR=~/pip_tmp pip install --cache-dir=~/pip_cache -r requirements.txt
+rm -rf ~/pip_tmp ~/pip_cache
+```
+
+O mesmo vale para a instalação do PyTorch: troque `-r requirements.txt` por
+`torch torchaudio --index-url https://download.pytorch.org/whl/cu126`.
 
 ### `HF_TOKEN não definido no .env`
 

@@ -1,0 +1,322 @@
+# API de Transcrição e Diarização — Guia de Consumo
+
+API HTTP local que recebe um arquivo de áudio e devolve a transcrição separada por locutor
+(quem falou o quê, com tempos de início e fim).
+
+- **URL base (padrão):** `http://127.0.0.1:8000`
+- **Formato de envio:** `multipart/form-data`
+- **Autenticação:** nenhuma (use apenas em rede confiável)
+- **Documentação interativa (Swagger):** `GET /docs`
+- **Especificação OpenAPI:** `GET /openapi.json`
+
+---
+
+## Sumário
+
+- [Endpoints](#endpoints)
+  - [GET /health](#get-health)
+  - [POST /transcrever](#post-transcrever)
+- [Formatos de resposta](#formatos-de-resposta)
+- [Erros](#erros)
+- [Desempenho, filas e timeouts](#desempenho-filas-e-timeouts)
+- [Exemplos de clientes](#exemplos-de-clientes)
+  - [curl](#curl)
+  - [Python](#python-requests)
+  - [JavaScript / Node.js](#javascript--nodejs)
+  - [PHP](#php)
+- [Boas práticas](#boas-práticas)
+
+---
+
+## Endpoints
+
+### `GET /health`
+
+Verifica se o serviço está no ar e se os modelos já foram carregados na GPU.
+
+**Resposta `200 OK`:**
+
+```json
+{ "status": "ok", "modelos_carregados": true }
+```
+
+> Logo após iniciar o serviço os modelos podem levar alguns segundos (ou minutos, no
+> primeiro download) para carregar. Enquanto isso a porta pode ainda não responder.
+
+---
+
+### `POST /transcrever`
+
+Transcreve e diariza um arquivo de áudio.
+
+**Content-Type:** `multipart/form-data`
+
+| Campo | Tipo | Obrigatório | Padrão | Descrição |
+|---|---|---|---|---|
+| `arquivo` | arquivo | **sim** | — | Áudio ou vídeo em qualquer formato suportado pelo ffmpeg: `mp3`, `wav`, `m4a`, `ogg`, `opus`, `flac`, `aac`, `wma`, `mp4`, `webm`… |
+| `idioma` | texto | não | `WHISPER_LANGUAGE` do `.env` (`pt`) | Código do idioma: `pt`, `en`, `es`… Aceita também `pt-BR`/`pt_BR` (normalizado para `pt`). Envie vazio no `.env` para detecção automática. |
+| `num_speakers` | inteiro | não | automático | Número **exato** de locutores. Quando conhecido, melhora bastante a separação. |
+| `min_speakers` | inteiro | não | automático | Mínimo de locutores (ignorado se `num_speakers` for enviado). |
+| `max_speakers` | inteiro | não | automático | Máximo de locutores (ignorado se `num_speakers` for enviado). |
+| `formato` | texto | não | `json` | Formato da resposta: `json`, `txt` ou `srt`. |
+
+**Dicas de uso dos locutores**
+
+- Ligação/atendimento entre duas pessoas → `num_speakers=2`
+- Reunião com número incerto de participantes → `min_speakers=2` e `max_speakers=6`
+- Não sabe nada → não envie nenhum dos três
+
+---
+
+## Formatos de resposta
+
+### `formato=json` (padrão)
+
+`Content-Type: application/json`
+
+```json
+{
+  "duracao": 63.4,
+  "tempo_processamento": 5.1,
+  "idioma": "pt",
+  "locutores": ["SPEAKER_00", "SPEAKER_01"],
+  "falas": [
+    { "speaker": "SPEAKER_00", "start": 0.52, "end": 4.10, "text": "Bom dia, tudo bem?" },
+    { "speaker": "SPEAKER_01", "start": 4.60, "end": 6.00, "text": "Tudo ótimo, e você?" },
+    { "speaker": "SPEAKER_00", "start": 6.30, "end": 9.85, "text": "Tudo certo. Vamos começar." }
+  ]
+}
+```
+
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `duracao` | número | Duração do áudio, em segundos. |
+| `tempo_processamento` | número | Tempo gasto na GPU (transcrição + diarização), em segundos. |
+| `idioma` | texto | Idioma usado/detectado. |
+| `locutores` | lista de texto | Locutores encontrados, em ordem alfabética. |
+| `falas` | lista | Trechos contínuos de um mesmo locutor, em ordem cronológica. |
+| `falas[].speaker` | texto | Rótulo do locutor (`SPEAKER_00`, `SPEAKER_01`, …). |
+| `falas[].start` / `end` | número | Início e fim da fala, em segundos (2 casas decimais). |
+| `falas[].text` | texto | Texto transcrito. |
+
+> Os rótulos `SPEAKER_XX` são atribuídos por áudio: `SPEAKER_00` em um arquivo **não** é
+> necessariamente a mesma pessoa que `SPEAKER_00` em outro.
+
+### `formato=txt`
+
+`Content-Type: text/plain`
+
+```text
+[00:00:00] SPEAKER_00: Bom dia, tudo bem?
+[00:00:04] SPEAKER_01: Tudo ótimo, e você?
+[00:00:06] SPEAKER_00: Tudo certo. Vamos começar.
+```
+
+### `formato=srt`
+
+`Content-Type: application/x-subrip` — legenda pronta para players de vídeo.
+
+```text
+1
+00:00:00,520 --> 00:00:04,100
+[SPEAKER_00] Bom dia, tudo bem?
+
+2
+00:00:04,600 --> 00:00:06,000
+[SPEAKER_01] Tudo ótimo, e você?
+```
+
+---
+
+## Erros
+
+Os erros seguem o padrão do FastAPI: corpo JSON com o campo `detail`.
+
+| Status | Quando acontece | Exemplo de `detail` |
+|---|---|---|
+| `400 Bad Request` | Arquivo inválido, corrompido, sem trilha de áudio, ou idioma não suportado. | `"Falha ao decodificar o áudio: ..."` / `"Arquivo de áudio vazio ou sem trilha de áudio."` / `"'xx' is not a valid language code ..."` |
+| `422 Unprocessable Entity` | Campo obrigatório ausente (`arquivo`) ou com tipo/valor inválido (ex.: `formato=pdf`, `num_speakers=abc`). | lista de erros de validação |
+| `500 Internal Server Error` | Falha interna (ex.: falta de memória na GPU, biblioteca CUDA ausente). Ver logs: `journalctl -u trascricao -f`. | `"Internal Server Error"` |
+
+Exemplo de `422`:
+
+```json
+{
+  "detail": [
+    {
+      "type": "missing",
+      "loc": ["body", "arquivo"],
+      "msg": "Field required"
+    }
+  ]
+}
+```
+
+---
+
+## Desempenho, filas e timeouts
+
+- O processamento é **síncrono**: a resposta só volta quando a transcrição termina.
+- **Uma requisição é processada por vez** na GPU; as demais aguardam na fila (evita estourar
+  a memória de vídeo). Várias requisições simultâneas são aceitas, mas serão atendidas em sequência.
+- Referência aproximada numa RTX 3050 com `large-v3-turbo`: alguns segundos por minuto de áudio.
+  Áudios longos (1 h+) podem levar vários minutos.
+- **Configure o timeout do seu cliente** de acordo — recomendação: no mínimo **10 minutos**
+  para áudios de até 1 hora. Muitos clientes HTTP usam 30–60 s por padrão e vão abortar antes.
+- Se houver um proxy reverso (nginx etc.) na frente, aumente também `client_max_body_size`
+  e `proxy_read_timeout`.
+
+---
+
+## Exemplos de clientes
+
+### curl
+
+```bash
+# JSON (padrão), 2 locutores
+curl -F "arquivo=@reuniao.mp3" -F "num_speakers=2" \
+     http://127.0.0.1:8000/transcrever
+
+# Texto legível salvo em arquivo
+curl -F "arquivo=@reuniao.mp3" -F "formato=txt" \
+     -o reuniao.txt http://127.0.0.1:8000/transcrever
+
+# Legenda SRT, idioma inglês, entre 2 e 5 locutores
+curl -F "arquivo=@video.mp4" -F "idioma=en" -F "min_speakers=2" -F "max_speakers=5" \
+     -F "formato=srt" -o video.srt http://127.0.0.1:8000/transcrever
+
+# Healthcheck
+curl http://127.0.0.1:8000/health
+```
+
+No Windows (PowerShell) use `curl.exe` no lugar de `curl`.
+
+### Python (requests)
+
+```python
+import requests
+
+URL = "http://127.0.0.1:8000/transcrever"
+
+with open("reuniao.mp3", "rb") as f:
+    resp = requests.post(
+        URL,
+        files={"arquivo": ("reuniao.mp3", f)},
+        data={"num_speakers": 2, "idioma": "pt", "formato": "json"},
+        timeout=600,  # segundos — áudios longos demoram
+    )
+
+if resp.status_code != 200:
+    raise RuntimeError(f"Erro {resp.status_code}: {resp.text}")
+
+resultado = resp.json()
+print(f"Duração: {resultado['duracao']}s | Locutores: {resultado['locutores']}")
+for fala in resultado["falas"]:
+    print(f"[{fala['start']:7.2f}s] {fala['speaker']}: {fala['text']}")
+```
+
+Python assíncrono (httpx):
+
+```python
+import asyncio
+import httpx
+
+async def transcrever(caminho: str) -> dict:
+    async with httpx.AsyncClient(timeout=600) as client:
+        with open(caminho, "rb") as f:
+            resp = await client.post(
+                "http://127.0.0.1:8000/transcrever",
+                files={"arquivo": (caminho, f)},
+                data={"num_speakers": "2"},
+            )
+        resp.raise_for_status()
+        return resp.json()
+
+print(asyncio.run(transcrever("reuniao.mp3")))
+```
+
+### JavaScript / Node.js
+
+Node.js 18+ (fetch nativo):
+
+```javascript
+import { readFile } from "node:fs/promises";
+
+const audio = await readFile("reuniao.mp3");
+const form = new FormData();
+form.append("arquivo", new Blob([audio]), "reuniao.mp3");
+form.append("num_speakers", "2");
+form.append("formato", "json");
+
+const resp = await fetch("http://127.0.0.1:8000/transcrever", {
+  method: "POST",
+  body: form,
+  signal: AbortSignal.timeout(600_000), // 10 min
+});
+
+if (!resp.ok) throw new Error(`Erro ${resp.status}: ${await resp.text()}`);
+
+const resultado = await resp.json();
+for (const f of resultado.falas) {
+  console.log(`[${f.start.toFixed(2)}s] ${f.speaker}: ${f.text}`);
+}
+```
+
+Navegador (upload a partir de um `<input type="file">`):
+
+```javascript
+const input = document.querySelector("#audio");
+const form = new FormData();
+form.append("arquivo", input.files[0]);
+form.append("num_speakers", "2");
+
+const resp = await fetch("http://127.0.0.1:8000/transcrever", { method: "POST", body: form });
+const resultado = await resp.json();
+```
+
+> Chamadas direto do navegador a partir de outra origem exigem CORS habilitado na API
+> (não vem ativado por padrão).
+
+### PHP
+
+```php
+<?php
+$ch = curl_init("http://127.0.0.1:8000/transcrever");
+curl_setopt_array($ch, [
+    CURLOPT_POST           => true,
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_TIMEOUT        => 600,
+    CURLOPT_POSTFIELDS     => [
+        "arquivo"      => new CURLFile("reuniao.mp3"),
+        "num_speakers" => 2,
+        "formato"      => "json",
+    ],
+]);
+
+$corpo  = curl_exec($ch);
+$status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+curl_close($ch);
+
+if ($status !== 200) {
+    die("Erro $status: $corpo");
+}
+
+$resultado = json_decode($corpo, true);
+foreach ($resultado["falas"] as $f) {
+    printf("[%.2fs] %s: %s\n", $f["start"], $f["speaker"], $f["text"]);
+}
+```
+
+---
+
+## Boas práticas
+
+1. **Informe `num_speakers` sempre que souber** — é o que mais melhora a diarização.
+2. **Ajuste o timeout do cliente** (≥ 10 min) e trate `400`/`422`/`500` separadamente.
+3. **Verifique `GET /health`** antes de enviar lotes, especialmente logo após reiniciar o serviço.
+4. **Envie arquivos em sequência** em processamentos em lote — a API já serializa o uso da GPU,
+   então paralelizar no cliente não acelera e só aumenta o tempo de espera de cada requisição.
+5. **Áudio de qualidade importa:** 16 kHz ou mais, pouco ruído de fundo e sem compressão
+   excessiva. O áudio é convertido para mono antes do processamento.
+6. **Dados sensíveis:** tudo roda localmente, nada é enviado para serviços externos; os arquivos
+   enviados são apagados do servidor ao fim de cada requisição.
