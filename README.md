@@ -158,12 +158,7 @@ nvidia-smi
 python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
 
-Se o faster-whisper reclamar de `libcudnn` / `libcublas` no Linux, aponte para as libs
-instaladas junto com o PyTorch:
-
-```bash
-export LD_LIBRARY_PATH=$(python -c "import os, nvidia.cublas.lib, nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + ':' + os.path.dirname(nvidia.cudnn.lib.__file__))")
-```
+Se algo der errado, veja [Problemas comuns](#problemas-comuns).
 
 ## Uso
 
@@ -240,3 +235,46 @@ Exemplo de resposta JSON:
 | 8 GB (desktop) | padrão: `large-v3-turbo` + `float16` |
 | 6 GB (desktop) / 4 GB (notebook) | `large-v3-turbo` + `COMPUTE_TYPE=int8_float16` |
 | deu `CUDA out of memory` | `COMPUTE_TYPE=int8_float16` e `BEAM_SIZE=1`, ou `MODEL_NAME=medium`/`small` |
+
+## Problemas comuns
+
+### `GatedRepoError: 403 ... you are not in the authorized list`
+
+O token foi lido, mas a conta dona dele ainda não tem acesso ao modelo de diarização.
+
+1. Logado na **mesma conta** que gerou o `HF_TOKEN`, abra
+   https://huggingface.co/pyannote/speaker-diarization-community-1 e aceite os termos.
+2. Em https://huggingface.co/settings/tokens use um token do tipo **Read**. Se for
+   **Fine-grained**, marque *"Read access to contents of all public gated repos you can access"*.
+3. Teste o acesso (deve retornar `HTTP/2 200` ou `302`):
+
+   ```bash
+   source .env
+   curl -sI -H "Authorization: Bearer $HF_TOKEN" \
+     https://huggingface.co/pyannote/speaker-diarization-community-1/resolve/main/config.yaml | head -1
+   ```
+
+### `HF_TOKEN não definido no .env`
+
+Copie `.env.example` para `.env` na pasta do projeto e preencha `HF_TOKEN=hf_...`.
+Rode o `uvicorn` / `transcrever.py` **a partir da pasta do projeto** (o `.env` é lido do diretório atual).
+
+### `sudo: unable to resolve host <nome>`
+
+O nome da máquina não está no `/etc/hosts` (inofensivo). Corrija com:
+
+```bash
+echo "127.0.1.1 $(hostname)" | sudo tee -a /etc/hosts
+```
+
+### `libcudnn` / `libcublas` não encontrada (Linux)
+
+Aponte para as bibliotecas instaladas junto com o PyTorch:
+
+```bash
+export LD_LIBRARY_PATH=$(python -c "import os, nvidia.cublas.lib, nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + ':' + os.path.dirname(nvidia.cudnn.lib.__file__))")
+```
+
+### `CUDA out of memory`
+
+Veja [VRAM da RTX 3050](#vram-da-rtx-3050).

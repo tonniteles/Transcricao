@@ -1,3 +1,5 @@
+import os
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,3 +21,7 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+# Expõe o token do .env para o huggingface_hub (downloads do Whisper e do pyannote)
+if settings.hf_token:
+    os.environ.setdefault("HF_TOKEN", settings.hf_token)
