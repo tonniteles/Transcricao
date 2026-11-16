@@ -272,8 +272,10 @@ curl http://127.0.0.1:8000/health    # deve retornar "modelos_carregados": true
 ```
 
 > Pare o `uvicorn` que estiver rodando no terminal antes de iniciar o serviço (mesma porta 8000).
-> Para aceitar requisições de outras máquinas, troque `--host 127.0.0.1` por `--host 0.0.0.0`
-> no `ExecStart` e libere a porta no firewall — a API não tem autenticação, use só em rede confiável.
+> O serviço escuta em `0.0.0.0` (acessível pela rede em `http://<IP_DO_SERVIDOR>:8000`).
+> Libere a porta 8000 no firewall se houver um (ex.: `sudo ufw allow 8000/tcp`). A API não tem
+> autenticação — use só em rede confiável. Para restringir ao acesso local, troque
+> `--host 0.0.0.0` por `--host 127.0.0.1` no `ExecStart`.
 
 ## Configuração (`.env`)
 

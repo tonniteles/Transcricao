@@ -11,7 +11,8 @@ Group=gigalink
 WorkingDirectory=/opt/trascricao
 # O .env é lido pelo próprio app a partir do WorkingDirectory
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/opt/trascricao/.venv/bin/uvicorn app.api:app --host 127.0.0.1 --port 8000
+# Escuta em todas as interfaces (acesso pela rede). Use 127.0.0.1 para acesso só local.
+ExecStart=/opt/trascricao/.venv/bin/uvicorn app.api:app --host 0.0.0.0 --port 8000
 Restart=on-failure
 RestartSec=10
 # O carregamento dos modelos na GPU pode demorar no primeiro start (download)

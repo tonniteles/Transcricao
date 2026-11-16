@@ -3,11 +3,17 @@
 API HTTP local que recebe um arquivo de áudio e devolve a transcrição separada por locutor
 (quem falou o quê, com tempos de início e fim).
 
-- **URL base (padrão):** `http://127.0.0.1:8000`
+- **URL base (padrão):** `http://<IP_DO_SERVIDOR>:8000`
+  (substitua `<IP_DO_SERVIDOR>` pelo IP da máquina onde a API roda, ex.: `http://192.168.0.50:8000`;
+  na própria máquina use `http://127.0.0.1:8000`)
 - **Formato de envio:** `multipart/form-data`
 - **Autenticação:** nenhuma (use apenas em rede confiável)
 - **Documentação interativa (Swagger):** `GET /docs`
 - **Especificação OpenAPI:** `GET /openapi.json`
+
+> **Acesso pela rede:** o serviço systemd escuta em `0.0.0.0:8000`, ou seja, aceita conexões
+> de outras máquinas. Se houver firewall no servidor, libere a porta (ex.: `sudo ufw allow 8000/tcp`).
+> A API não tem autenticação — exponha apenas em rede confiável.
 
 ---
 
@@ -175,18 +181,18 @@ Exemplo de `422`:
 ```bash
 # JSON (padrão), 2 locutores
 curl -F "arquivo=@reuniao.mp3" -F "num_speakers=2" \
-     http://127.0.0.1:8000/transcrever
+     http://<IP_DO_SERVIDOR>:8000/transcrever
 
 # Texto legível salvo em arquivo
 curl -F "arquivo=@reuniao.mp3" -F "formato=txt" \
-     -o reuniao.txt http://127.0.0.1:8000/transcrever
+     -o reuniao.txt http://<IP_DO_SERVIDOR>:8000/transcrever
 
 # Legenda SRT, idioma inglês, entre 2 e 5 locutores
 curl -F "arquivo=@video.mp4" -F "idioma=en" -F "min_speakers=2" -F "max_speakers=5" \
-     -F "formato=srt" -o video.srt http://127.0.0.1:8000/transcrever
+     -F "formato=srt" -o video.srt http://<IP_DO_SERVIDOR>:8000/transcrever
 
 # Healthcheck
-curl http://127.0.0.1:8000/health
+curl http://<IP_DO_SERVIDOR>:8000/health
 ```
 
 No Windows (PowerShell) use `curl.exe` no lugar de `curl`.
@@ -196,7 +202,7 @@ No Windows (PowerShell) use `curl.exe` no lugar de `curl`.
 ```python
 import requests
 
-URL = "http://127.0.0.1:8000/transcrever"
+URL = "http://<IP_DO_SERVIDOR>:8000/transcrever"
 
 with open("reuniao.mp3", "rb") as f:
     resp = requests.post(
@@ -225,7 +231,7 @@ async def transcrever(caminho: str) -> dict:
     async with httpx.AsyncClient(timeout=600) as client:
         with open(caminho, "rb") as f:
             resp = await client.post(
-                "http://127.0.0.1:8000/transcrever",
+                "http://<IP_DO_SERVIDOR>:8000/transcrever",
                 files={"arquivo": (caminho, f)},
                 data={"num_speakers": "2"},
             )
@@ -248,7 +254,7 @@ form.append("arquivo", new Blob([audio]), "reuniao.mp3");
 form.append("num_speakers", "2");
 form.append("formato", "json");
 
-const resp = await fetch("http://127.0.0.1:8000/transcrever", {
+const resp = await fetch("http://<IP_DO_SERVIDOR>:8000/transcrever", {
   method: "POST",
   body: form,
   signal: AbortSignal.timeout(600_000), // 10 min
@@ -270,7 +276,7 @@ const form = new FormData();
 form.append("arquivo", input.files[0]);
 form.append("num_speakers", "2");
 
-const resp = await fetch("http://127.0.0.1:8000/transcrever", { method: "POST", body: form });
+const resp = await fetch("http://<IP_DO_SERVIDOR>:8000/transcrever", { method: "POST", body: form });
 const resultado = await resp.json();
 ```
 
@@ -281,7 +287,7 @@ const resultado = await resp.json();
 
 ```php
 <?php
-$ch = curl_init("http://127.0.0.1:8000/transcrever");
+$ch = curl_init("http://<IP_DO_SERVIDOR>:8000/transcrever");
 curl_setopt_array($ch, [
     CURLOPT_POST           => true,
     CURLOPT_RETURNTRANSFER => true,
