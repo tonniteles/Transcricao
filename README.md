@@ -8,7 +8,7 @@ com API HTTP (FastAPI) e linha de comando.
 
 ## Requisitos
 
-- GPU NVIDIA com ≥ 4 GB de VRAM (alvo: RTX 3050) e driver **≥ 528** no Windows / **≥ 525** no Linux (CUDA 12.x)
+- GPU NVIDIA com ≥ 4 GB de VRAM (alvo: RTX 3050) e driver NVIDIA recente (com suporte a CUDA 12.8+, exigido pelo PyTorch ≥ 2.7)
 - **Python 3.11, 3.12 ou 3.13** (o 3.14 ainda não tem suporte completo de torch/pyannote)
 - **ffmpeg** no PATH: `winget install Gyan.FFmpeg` (Windows) / `sudo apt install ffmpeg` (Linux)
 - Linux: veja a seção da sua distro (Debian e Ubuntu têm passos diferentes para driver e Python)
@@ -31,7 +31,8 @@ copy .env.example .env   # e preencha HF_TOKEN
 
 ## Instalação (Linux – Debian 12/13)
 
-No Debian o driver fica nos componentes `contrib`/`non-free` (desabilitados por padrão).
+No Debian o firmware fica nos componentes `contrib`/`non-free` (desabilitados por padrão) e o
+driver NVIDIA vem do repositório oficial da NVIDIA (o do Debian é antigo para o PyTorch atual).
 O Python 3.13 que já vem no Debian 13 é usado direto (no Debian 12 é o 3.11, também suportado).
 
 ### 0. Preparação
@@ -79,22 +80,39 @@ cat /etc/apt/sources.list.d/debian.sources
 
 ### 2. Instalar os cabeçalhos do kernel e o driver NVIDIA
 
-Pule esta etapa se `nvidia-smi` já mostrar a GPU.
+O driver do repositório do Debian (`nvidia-driver`) é antigo demais para as versões
+recentes do PyTorch (2.7.0 ou superior). Por isso o driver é instalado direto do
+**repositório oficial da NVIDIA para Debian**.
 
 ```bash
 # Atualize a lista de pacotes
 sudo apt update
 
 # Headers do kernel em uso (necessários para compilar o módulo da RTX 3050)
-sudo apt install linux-headers-$(uname -r)
+sudo apt install -y linux-headers-$(uname -r)
 
-# Driver NVIDIA e firmware
-sudo apt install nvidia-driver firmware-misc-nonfree
+# Ative o repositório oficial da NVIDIA via extrepo
+sudo apt install -y extrepo
+sudo extrepo enable nvidia-cuda
+sudo apt update
+
+# Driver NVIDIA atualizado
+sudo apt install -y cuda-drivers
 
 sudo reboot
 ```
 
-Após reiniciar, confira:
+> **Já instalou o `nvidia-driver` do Debian antes?** Se o `apt install cuda-drivers` acusar
+> conflito, remova os pacotes antigos e tente de novo:
+>
+> ```bash
+> sudo apt purge '*nvidia*'
+> sudo apt autoremove
+> sudo apt install -y cuda-drivers
+> sudo reboot
+> ```
+
+Após reiniciar, confira (a coluna `CUDA Version` deve mostrar 12.8 ou superior):
 
 ```bash
 nvidia-smi
@@ -225,7 +243,7 @@ Exemplo de resposta JSON:
 |---|---|---|
 | `MODEL_NAME` | `large-v3-turbo` | `small`, `medium`, `large-v3`… |
 | `COMPUTE_TYPE` | `float16` | `int8_float16` economiza VRAM |
-| `LANGUAGE` | `pt` | vazio = detecção automática |
+| `WHISPER_LANGUAGE` | `pt` | vazio = detecção automática (não use `LANGUAGE`: no Linux é a variável de locale) |
 | `DIARIZATION_MODEL` | `pyannote/speaker-diarization-community-1` | ou `pyannote/speaker-diarization-3.1` |
 
 ### VRAM da RTX 3050
@@ -253,6 +271,19 @@ O token foi lido, mas a conta dona dele ainda não tem acesso ao modelo de diari
    curl -sI -H "Authorization: Bearer $HF_TOKEN" \
      https://huggingface.co/pyannote/speaker-diarization-community-1/resolve/main/config.yaml | head -1
    ```
+
+### `The NVIDIA driver on your system is too old` / `torch.cuda.is_available()` = `False`
+
+O driver é mais antigo que o CUDA exigido pelo PyTorch instalado. No Debian, instale o driver
+pelo repositório oficial da NVIDIA (passo 2 da [instalação no Debian](#instalação-linux--debian-1213)):
+`sudo extrepo enable nvidia-cuda && sudo apt update && sudo apt install -y cuda-drivers`, e reinicie.
+
+### `'en_US:en' is not a valid language code`
+
+No Linux, `LANGUAGE` é uma variável de locale do sistema e tem prioridade sobre o `.env`.
+O idioma agora é configurado em `WHISPER_LANGUAGE`: troque no seu `.env` a linha
+`LANGUAGE=pt` por `WHISPER_LANGUAGE=pt` e reinicie o `uvicorn`. Também dá para enviar o
+idioma por requisição: `-F "idioma=pt"`.
 
 ### `HF_TOKEN não definido no .env`
 

@@ -13,6 +13,14 @@ class Palavra:
     text: str
 
 
+def normalizar_idioma(idioma: str | None) -> str | None:
+    """'pt-BR', 'pt_BR', 'PT', 'pt_BR.UTF-8:en' -> 'pt'; vazio -> None (detecção automática)."""
+    if not idioma or not idioma.strip():
+        return None
+    codigo = idioma.strip().split(":")[0].split(".")[0].replace("-", "_").split("_")[0].lower()
+    return codigo or None
+
+
 class Transcritor:
     def __init__(self) -> None:
         self.model = WhisperModel(
@@ -24,7 +32,7 @@ class Transcritor:
     def transcrever(self, audio: np.ndarray, idioma: str | None = None) -> tuple[list[Palavra], str]:
         segments, info = self.model.transcribe(
             audio,
-            language=idioma or settings.language or None,
+            language=normalizar_idioma(idioma or settings.language),
             beam_size=settings.beam_size,
             word_timestamps=True,
             vad_filter=True,

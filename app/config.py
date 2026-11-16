@@ -1,5 +1,6 @@
 import os
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,7 +11,8 @@ class Settings(BaseSettings):
     model_name: str = "large-v3-turbo"
     device: str = "cuda"
     compute_type: str = "float16"
-    language: str | None = "pt"  # vazio/None = detecção automática
+    # Não usa LANGUAGE: no Linux essa variável é do locale do sistema (ex.: "en_US:en")
+    language: str | None = Field("pt", validation_alias="WHISPER_LANGUAGE")  # vazio = detecção automática
     beam_size: int = 5
 
     # Diarização (pyannote)
