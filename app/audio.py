@@ -1,15 +1,27 @@
 import shutil
 import subprocess
+import sys
 
 import numpy as np
 
 SAMPLE_RATE = 16000
 
+if sys.platform == "win32":
+    _COMO_INSTALAR_FFMPEG = "winget install Gyan.FFmpeg"
+elif sys.platform == "darwin":
+    _COMO_INSTALAR_FFMPEG = "brew install ffmpeg"
+else:
+    _COMO_INSTALAR_FFMPEG = "sudo apt install ffmpeg (Debian/Ubuntu) ou o gerenciador de pacotes da sua distro"
+
+
+def verificar_ffmpeg() -> None:
+    if shutil.which("ffmpeg") is None:
+        raise RuntimeError(f"ffmpeg não encontrado no PATH. Instale com: {_COMO_INSTALAR_FFMPEG}")
+
 
 def carregar_audio(caminho: str) -> np.ndarray:
     """Decodifica qualquer formato suportado pelo ffmpeg para float32 mono 16 kHz."""
-    if shutil.which("ffmpeg") is None:
-        raise RuntimeError("ffmpeg não encontrado no PATH. Instale com: winget install Gyan.FFmpeg")
+    verificar_ffmpeg()
 
     cmd = [
         "ffmpeg", "-nostdin", "-v", "error",

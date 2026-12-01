@@ -4,7 +4,7 @@ import time
 
 import torch
 
-from app.audio import SAMPLE_RATE, carregar_audio
+from app.audio import SAMPLE_RATE, carregar_audio, verificar_ffmpeg
 from app.diarizer import Diarizador
 from app.merge import juntar
 from app.transcriber import Transcritor
@@ -32,6 +32,7 @@ class Processador:
     """Carrega os modelos uma única vez e processa um áudio por vez (evita estourar a VRAM)."""
 
     def __init__(self) -> None:
+        verificar_ffmpeg()  # falha já na inicialização, antes de carregar os modelos
         self.transcritor = Transcritor()
         self.diarizador = Diarizador()
         self._lock = threading.Lock()
