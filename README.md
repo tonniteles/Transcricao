@@ -422,41 +422,6 @@ chmod 600 /opt/transcricao/.env /opt/transcricao/tokens.json   # HF_TOKEN e toke
 - Verifique vulnerabilidades conhecidas nas dependências Python de tempos em tempos:
   `.venv/bin/python -m pip install pip-audit && .venv/bin/python -m pip_audit`.
 
-### Migrando de `trascricao` para `transcricao`
-
-Versões anteriores usavam o nome `trascricao` (serviço e pasta `/opt/trascricao`). Para migrar
-um servidor já instalado:
-
-```bash
-# 1. Para e remove o serviço antigo
-sudo systemctl disable --now trascricao
-sudo rm /etc/systemd/system/trascricao.service
-
-# 2. Renomeia a pasta e atualiza o código
-sudo mv /opt/trascricao /opt/transcricao
-cd /opt/transcricao
-git pull
-
-# 3. Recria o tokens.json se ainda não existir (necessário desde a autenticação por token)
-.venv/bin/python -m app.auth novo <nome-do-cliente>
-
-# 4. Gera os certificados HTTPS (necessário desde o suporte a HTTPS)
-deploy/gerar_certificados.sh
-
-# 5. Instala e sobe o serviço novo
-sudo cp /opt/transcricao/deploy/transcricao.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now transcricao
-curl --cacert certs/ca.crt https://127.0.0.1:8000/health
-```
-
-Depois, entregue o `certs/ca.crt` aos clientes e avise que a URL passou a ser `https://`.
-
-> Os executáveis do venv (`.venv/bin/pip`, `.venv/bin/uvicorn`…) guardam o caminho antigo e
-> deixam de funcionar após mover a pasta. O serviço não é afetado (usa `.venv/bin/python -m uvicorn`);
-> para instalar pacotes use `.venv/bin/python -m pip`, ou recrie o venv seguindo a instalação.
-> Se `TOKENS_FILE` estiver definido no `.env` com o caminho antigo, atualize-o.
-
 ## Configuração (`.env`)
 
 | variável | padrão | observação |
