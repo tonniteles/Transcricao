@@ -396,6 +396,18 @@ journalctl -u transcricao | grep acesso_negado       # tentativas registradas
 Ajuste `maxretry`, `findtime`, `bantime` e `ignoreip` (seus IPs, que nunca devem ser bloqueados)
 em `/etc/fail2ban/jail.d/transcricao.conf`.
 
+#### Isolamento do serviço (systemd)
+
+O `transcricao.service` roda com isolamento do systemd (`NoNewPrivileges`, `ProtectSystem`,
+`PrivateTmp`, sem capabilities etc.), limitando o que um invasor conseguiria fazer caso o ffmpeg ou
+alguma biblioteca seja explorado. Confira a nota de exposição com
+`systemd-analyze security transcricao` (deve ficar em torno de 3.4 – OK).
+
+Se após atualizar o serviço não subir ou a GPU não for encontrada (`journalctl -u transcricao -b`),
+comente as linhas da seção `Isolamento` do `/etc/systemd/system/transcricao.service`, uma por vez,
+rodando `sudo systemctl daemon-reload && sudo systemctl restart transcricao` a cada tentativa, para
+achar a que conflita.
+
 #### Arquivos sensíveis e atualizações
 
 ```bash

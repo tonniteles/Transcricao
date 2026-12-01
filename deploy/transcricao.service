@@ -25,5 +25,32 @@ RestartSec=10
 # O carregamento dos modelos na GPU pode demorar no primeiro start (download)
 TimeoutStartSec=600
 
+# ---- Isolamento (limita o estrago se o ffmpeg ou uma biblioteca for explorado) ----
+# Compatível com GPU: NÃO use PrivateDevices (esconde /dev/nvidia*) nem MemoryDenyWriteExecute
+# (quebra o JIT do CUDA). A home continua gravável: cache dos modelos em ~/.cache e do CUDA em ~/.nv.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+# /tmp e /var/tmp privados do serviço (os uploads temporários ficam isolados de outros processos)
+PrivateTmp=yes
+# /usr, /boot, /etc somente leitura
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+UMask=0077
+# Opcional: limite de RAM — se estourar, o systemd reinicia só este serviço, sem afetar o servidor
+# MemoryMax=12G
+
 [Install]
 WantedBy=multi-user.target
