@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,29 @@ elif sys.platform == "darwin":
     _COMO_INSTALAR_FFMPEG = "brew install ffmpeg"
 else:
     _COMO_INSTALAR_FFMPEG = "sudo apt install ffmpeg (Debian/Ubuntu) ou o gerenciador de pacotes da sua distro"
+
+# Formatos (demuxers) que o ffmpeg pode abrir. Deixa de fora playlists e formatos que abrem
+# outros arquivos (hls, concat/ffconcat, dash, image2...): um upload com esse conteúdo, mesmo
+# com nome .mp3, faria o ffmpeg ler outros arquivos do servidor.
+FORMATOS_PERMITIDOS = ",".join([
+    "mp3", "wav", "w64", "aiff", "caf", "flac", "ogg", "aac", "ac3", "eac3", "dts", "truehd", "mlp",
+    "amr", "wv", "tta", "ape", "au", "gsm", "mpc", "mpc8", "dsf", "xwma", "asf",
+    "mov", "mp4", "m4a", "3gp", "matroska", "webm", "avi", "flv", "mpegts", "mpeg", "rm",
+])
+
+# Extensões repassadas ao ffmpeg como dica de formato; as demais são descartadas
+EXTENSOES_CONHECIDAS = {
+    ".mp3", ".wav", ".w64", ".aif", ".aiff", ".caf", ".flac", ".ogg", ".oga", ".opus", ".aac",
+    ".ac3", ".eac3", ".dts", ".amr", ".wv", ".tta", ".ape", ".au", ".gsm", ".mpc", ".dsf", ".wma",
+    ".m4a", ".mp4", ".m4v", ".mov", ".3gp", ".mkv", ".mka", ".webm", ".avi", ".flv", ".ts", ".mts",
+    ".mpg", ".mpeg", ".rm", ".ra",
+}
+
+
+def extensao_segura(nome: str | None) -> str:
+    """Extensão do nome enviado pelo cliente, só se for de um formato de áudio/vídeo conhecido."""
+    sufixo = os.path.splitext(nome or "")[1].lower()
+    return sufixo if sufixo in EXTENSOES_CONHECIDAS else ""
 
 
 def verificar_ffmpeg() -> None:
@@ -32,6 +56,9 @@ def carregar_audio(caminho: str) -> np.ndarray:
     max_segundos = settings.max_duracao_min * 60
     cmd = [
         "ffmpeg", "-nostdin", "-v", "error",
+        # Só lê o arquivo local (nada de http, tcp...) e só nos formatos de áudio/vídeo permitidos
+        "-protocol_whitelist", "file",
+        "-format_whitelist", FORMATOS_PERMITIDOS,
         "-i", caminho,
         "-t", str(max_segundos + 1),  # para de decodificar logo após o limite
         "-f", "s16le", "-acodec", "pcm_s16le",

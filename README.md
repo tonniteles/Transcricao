@@ -401,6 +401,9 @@ em `/etc/fail2ban/jail.d/transcricao.conf`.
 chmod 600 /opt/transcricao/.env /opt/transcricao/tokens.json   # HF_TOKEN e tokens dos clientes
 ```
 
+- O ffmpeg roda restrito: só lê o arquivo enviado (`-protocol_whitelist file`) e só em formatos
+  de áudio/vídeo (`-format_whitelist`); playlists (`m3u8`, `ffconcat`) que tentariam ler outros
+  arquivos do servidor são recusadas com `400`.
 - Mantenha o sistema e o **ffmpeg** atualizados (`sudo apt update && sudo apt upgrade`): ele
   processa arquivos enviados pelos clientes.
 - Verifique vulnerabilidades conhecidas nas dependências Python de tempos em tempos:

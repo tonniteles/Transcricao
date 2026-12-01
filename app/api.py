@@ -3,7 +3,6 @@ import os
 import tempfile
 import uuid
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -11,6 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.audio import extensao_segura
 from app.auth import Tokens
 from app.config import settings
 from app.formatters import to_srt, to_txt
@@ -109,8 +109,7 @@ async def transcrever(
     formato: Literal["json", "txt", "srt"] = Form("json"),
     cliente: str = Depends(autenticar),
 ):
-    sufixo = Path(arquivo.filename or "").suffix
-    with tempfile.NamedTemporaryFile(delete=False, suffix=sufixo) as tmp:
+    with tempfile.NamedTemporaryFile(delete=False, suffix=extensao_segura(arquivo.filename)) as tmp:
         while bloco := await arquivo.read(1024 * 1024):
             tmp.write(bloco)
         caminho = tmp.name
