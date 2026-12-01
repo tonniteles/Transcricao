@@ -337,6 +337,7 @@ DIAS=36500 deploy/gerar_certificados.sh              # outra validade (100 anos)
   `ca.crt` novo. Apagar a pasta `certs/` cria uma CA nova, e aí todos os clientes precisam do novo `ca.crt`.
 - Clientes acessam por `https://` e configuram o `ca.crt` — veja
   [Certificado HTTPS no guia da API](docs/API.md#certificado-https).
+- O serviço aceita TLS 1.2 e 1.3, e no 1.2 só cifras modernas (ECDHE com AES-GCM ou ChaCha20).
 - Veja quando cada certificado vence: `openssl x509 -in certs/servidor.crt -noout -enddate`.
 - Em uso pelo terminal (`uvicorn` manual, sem o serviço) a API continua em HTTP; para HTTPS
   acrescente `--ssl-keyfile certs/servidor.key --ssl-certfile certs/servidor.crt`.

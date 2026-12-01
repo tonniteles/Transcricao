@@ -15,9 +15,11 @@ Environment=PYTHONUNBUFFERED=1
 Environment=TMPDIR=/var/tmp
 # python -m uvicorn (e não .venv/bin/uvicorn) continua funcionando se a pasta for movida
 # Escuta em todas as interfaces (acesso pela rede). Use 127.0.0.1 para acesso só local.
-# HTTPS: certificados gerados por deploy/gerar_certificados.sh (pasta certs/)
+# HTTPS: certificados gerados por deploy/gerar_certificados.sh (pasta certs/).
+# TLS 1.2 só com cifras com forward secrecy (ECDHE) e AEAD; TLS 1.3 usa as suítes padrão.
 ExecStart=/opt/transcricao/.venv/bin/python -m uvicorn app.api:app --host 0.0.0.0 --port 8000 \
-    --ssl-keyfile /opt/transcricao/certs/servidor.key --ssl-certfile /opt/transcricao/certs/servidor.crt
+    --ssl-keyfile /opt/transcricao/certs/servidor.key --ssl-certfile /opt/transcricao/certs/servidor.crt \
+    --ssl-ciphers ECDHE+AESGCM:ECDHE+CHACHA20
 Restart=on-failure
 RestartSec=10
 # O carregamento dos modelos na GPU pode demorar no primeiro start (download)
