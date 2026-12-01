@@ -205,7 +205,8 @@ python transcrever.py reuniao.mp3 --speakers 2          # número de locutores c
 uvicorn app.api:app --host 127.0.0.1 --port 8000
 ```
 
-Documentação interativa: http://127.0.0.1:8000/docs (botão **Authorize** para informar o token)
+Documentação interativa: http://127.0.0.1:8000/docs (botão **Authorize** para informar o token) —
+só com `DOCS_HABILITADOS=true` no `.env` (desligada por padrão, por segurança).
 
 A API só sobe com o arquivo de tokens criado — veja [Clientes e tokens](#clientes-e-tokens).
 
@@ -453,6 +454,7 @@ Depois, entregue o `certs/ca.crt` aos clientes e avise que a URL passou a ser `h
 | `WHISPER_LANGUAGE` | `pt` | vazio = detecção automática (não use `LANGUAGE`: no Linux é a variável de locale) |
 | `DIARIZATION_MODEL` | `pyannote/speaker-diarization-community-1` | ou `pyannote/speaker-diarization-3.1` |
 | `MAX_UPLOAD_MB` | `500` | tamanho máximo do upload na API (acima disso: `413`) |
+| `DOCS_HABILITADOS` | `false` | Swagger em `/docs` e `/openapi.json`; mantenha `false` com a API na internet |
 | `MAX_FILA` | `4` | requisições simultâneas (1 processando + as que aguardam a GPU); acima disso: `503` antes do upload |
 | `MAX_DURACAO_MIN` | `240` | duração máxima do áudio, em minutos (acima disso: `400`); protege a RAM contra arquivos pequenos muito comprimidos |
 | `TOKENS_FILE` | `tokens.json` na raiz do projeto | caminho do arquivo de clientes autorizados (use caminho absoluto) |

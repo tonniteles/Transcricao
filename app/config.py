@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     max_fila: int = 4  # requisições em andamento (1 processando + as que aguardam a GPU)
     max_duracao_min: int = 240  # duração máxima do áudio (vale também para o CLI)
     ffmpeg_timeout_s: int = 900
+    docs_habilitados: bool = False  # Swagger em /docs (deixe desligado se a API estiver na internet)
 
 
 settings = Settings()

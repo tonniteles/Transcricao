@@ -19,7 +19,7 @@ Environment=TMPDIR=/var/tmp
 # TLS 1.2 só com cifras com forward secrecy (ECDHE) e AEAD; TLS 1.3 usa as suítes padrão.
 ExecStart=/opt/transcricao/.venv/bin/python -m uvicorn app.api:app --host 0.0.0.0 --port 8000 \
     --ssl-keyfile /opt/transcricao/certs/servidor.key --ssl-certfile /opt/transcricao/certs/servidor.crt \
-    --ssl-ciphers ECDHE+AESGCM:ECDHE+CHACHA20
+    --ssl-ciphers ECDHE+AESGCM:ECDHE+CHACHA20 --no-server-header
 Restart=on-failure
 RestartSec=10
 # O carregamento dos modelos na GPU pode demorar no primeiro start (download)

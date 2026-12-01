@@ -34,6 +34,14 @@ EXTENSOES_CONHECIDAS = {
 }
 
 
+class AudioInvalido(ValueError):
+    """Áudio recusado. str(e) é a mensagem para o cliente; `detalhe` (ex.: saída do ffmpeg) só vai para o log."""
+
+    def __init__(self, mensagem: str, detalhe: str = "") -> None:
+        super().__init__(mensagem)
+        self.detalhe = detalhe
+
+
 def extensao_segura(nome: str | None) -> str:
     """Extensão do nome enviado pelo cliente, só se for de um formato de áudio/vídeo conhecido."""
     sufixo = os.path.splitext(nome or "")[1].lower()
@@ -68,14 +76,17 @@ def carregar_audio(caminho: str) -> np.ndarray:
     try:
         proc = subprocess.run(cmd, capture_output=True, timeout=settings.ffmpeg_timeout_s)
     except subprocess.TimeoutExpired:
-        raise ValueError("A decodificação do áudio demorou demais (arquivo inválido ou malformado).") from None
+        raise AudioInvalido("A decodificação do áudio demorou demais (arquivo inválido ou malformado).") from None
     if proc.returncode != 0:
-        raise ValueError(f"Falha ao decodificar o áudio: {proc.stderr.decode(errors='ignore').strip()}")
+        raise AudioInvalido(
+            "Não foi possível decodificar o arquivo: formato não suportado, corrompido ou sem trilha de áudio.",
+            detalhe=proc.stderr.decode(errors="ignore").strip()[-2000:],
+        )
 
     if len(proc.stdout) > max_segundos * SAMPLE_RATE * 2:  # 2 bytes por amostra (int16)
-        raise ValueError(f"Áudio maior que o limite de {settings.max_duracao_min} minutos.")
+        raise AudioInvalido(f"Áudio maior que o limite de {settings.max_duracao_min} minutos.")
 
     audio = np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32) / 32768.0
     if audio.size == 0:
-        raise ValueError("Arquivo de áudio vazio ou sem trilha de áudio.")
+        raise AudioInvalido("Arquivo de áudio vazio ou sem trilha de áudio.")
     return audio

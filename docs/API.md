@@ -12,8 +12,8 @@ API HTTPS local que recebe um arquivo de áudio e devolve a transcrição separa
 - **Autenticação:** token por cliente no header `Authorization: Bearer <token>` (ver [Autenticação](#autenticação))
 - **Tamanho máximo do upload:** 500 MB por padrão (`MAX_UPLOAD_MB` no `.env` do servidor)
 - **Duração máxima do áudio:** 4 horas por padrão (`MAX_DURACAO_MIN`); áudios mais longos devem ser divididos
-- **Documentação interativa (Swagger):** `GET /docs`
-- **Especificação OpenAPI:** `GET /openapi.json`
+- **Documentação interativa (Swagger):** `GET /docs` e **especificação OpenAPI:** `GET /openapi.json`
+  — desligadas por padrão; o administrador pode habilitá-las (`DOCS_HABILITADOS=true`)
 
 > **Acesso pela rede:** o serviço systemd escuta em `0.0.0.0:8000`, ou seja, aceita conexões
 > de outras máquinas. Se houver firewall no servidor, libere a porta (ex.: `sudo ufw allow 8000/tcp`).
@@ -76,8 +76,8 @@ Cada sistema/cliente recebe um token próprio, cadastrado pelo administrador do 
 Authorization: Bearer <seu_token>
 ```
 
-- `GET /health`, `/docs` e `/openapi.json` não exigem token.
-- No Swagger (`/docs`), clique em **Authorize** e cole o token para testar pelo navegador.
+- `GET /health` não exige token (nem `/docs` e `/openapi.json`, quando habilitados).
+- Com o Swagger habilitado (`/docs`), clique em **Authorize** e cole o token para testar pelo navegador.
 - Token ausente, inválido ou revogado → `401 Unauthorized`.
 - O token e o tamanho do arquivo são verificados **antes** do upload: uma chamada recusada
   não chega a transferir o áudio.
@@ -192,7 +192,7 @@ Os erros seguem o padrão do FastAPI: corpo JSON com o campo `detail`.
 
 | Status | Quando acontece | Exemplo de `detail` |
 |---|---|---|
-| `400 Bad Request` | Arquivo inválido, corrompido, sem trilha de áudio, mais longo que o limite (`MAX_DURACAO_MIN`, padrão 240 min), ou idioma não suportado. | `"Falha ao decodificar o áudio: ..."` / `"Arquivo de áudio vazio ou sem trilha de áudio."` / `"'xx' is not a valid language code ..."` |
+| `400 Bad Request` | Arquivo inválido, corrompido, sem trilha de áudio, mais longo que o limite (`MAX_DURACAO_MIN`, padrão 240 min), ou idioma não suportado. | `"Não foi possível decodificar o arquivo: formato não suportado, corrompido ou sem trilha de áudio."` / `"Arquivo de áudio vazio ou sem trilha de áudio."` / `"'xx' is not a valid language code ..."` |
 | `401 Unauthorized` | Token ausente, inválido ou revogado, ou header `Authorization` fora do formato `Bearer <token>`. | `"Token ausente ou inválido."` |
 | `411 Length Required` | Requisição sem o header `Content-Length` (envio em *chunked*). Os clientes HTTP comuns enviam esse header automaticamente em uploads de arquivo. | `"Header Content-Length obrigatório."` |
 | `413 Content Too Large` | Corpo da requisição maior que o limite do servidor (`MAX_UPLOAD_MB`, padrão 500 MB). | `"Arquivo maior que o limite de 500 MB."` |

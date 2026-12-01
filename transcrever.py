@@ -1,6 +1,8 @@
 import argparse
+import sys
 from pathlib import Path
 
+from app.audio import AudioInvalido
 from app.formatters import FORMATADORES
 from app.pipeline import Processador
 
@@ -16,9 +18,12 @@ def main() -> None:
     parser.add_argument("--saida", default="saidas", help="Pasta de saída (padrão: saidas)")
     args = parser.parse_args()
 
-    resultado = Processador().processar(
-        args.audio, args.idioma, args.speakers, args.min_speakers, args.max_speakers
-    )
+    try:
+        resultado = Processador().processar(
+            args.audio, args.idioma, args.speakers, args.min_speakers, args.max_speakers
+        )
+    except AudioInvalido as e:
+        sys.exit(f"Erro: {e}\n{e.detalhe}".rstrip())
 
     pasta = Path(args.saida)
     pasta.mkdir(parents=True, exist_ok=True)

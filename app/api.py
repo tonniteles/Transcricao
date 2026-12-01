@@ -30,7 +30,15 @@ async def lifespan(app: FastAPI):
     estado.pop("processador", None)
 
 
-app = FastAPI(title="Transcrição + Diarização", lifespan=lifespan)
+# /docs, /redoc e /openapi.json só com DOCS_HABILITADOS=true (desligados em IP público)
+_docs = settings.docs_habilitados
+app = FastAPI(
+    title="Transcrição + Diarização",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
+)
 bearer = HTTPBearer(auto_error=False, description="Token do cliente cadastrado em tokens.json")
 
 
@@ -120,9 +128,10 @@ async def transcrever(
             estado["processador"].processar,
             caminho, idioma, num_speakers, min_speakers, max_speakers,
         )
-    except ValueError as e:
+    except ValueError as e:  # inclui AudioInvalido e idioma inválido
         log.warning(
-            "ip=%s cliente=%s arquivo=%s erro=%r", _ip(request), cliente, _nome(arquivo.filename), str(e)
+            "ip=%s cliente=%s arquivo=%s erro=%r detalhe=%r",
+            _ip(request), cliente, _nome(arquivo.filename), str(e), getattr(e, "detalhe", ""),
         )
         raise HTTPException(status_code=400, detail=str(e))
     except GpuSemMemoria as e:
