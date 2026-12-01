@@ -1,0 +1,23 @@
+[Unit]
+Description=Transcricao - API de transcricao e diarizacao (faster-whisper + pyannote)
+Wants=network-online.target
+After=network-online.target nvidia-persistenced.service
+
+[Service]
+Type=simple
+# Usuário dono de /opt/transcricao (o cache de modelos fica em ~/.cache/huggingface dele)
+User=gigalink
+Group=gigalink
+WorkingDirectory=/opt/transcricao
+# O .env e o tokens.json são lidos pelo próprio app, da pasta do projeto
+Environment=PYTHONUNBUFFERED=1
+# python -m uvicorn (e não .venv/bin/uvicorn) continua funcionando se a pasta for movida
+# Escuta em todas as interfaces (acesso pela rede). Use 127.0.0.1 para acesso só local.
+ExecStart=/opt/transcricao/.venv/bin/python -m uvicorn app.api:app --host 0.0.0.0 --port 8000
+Restart=on-failure
+RestartSec=10
+# O carregamento dos modelos na GPU pode demorar no primeiro start (download)
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

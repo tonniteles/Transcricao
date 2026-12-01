@@ -1,4 +1,4 @@
-# Trascricao
+# Transcricao
 
 Transcrição + diarização (quem falou o quê) de arquivos de áudio, 100% local na GPU,
 com API HTTP (FastAPI) e linha de comando.
@@ -277,30 +277,30 @@ python -m app.auth novo sistema-atendimento
   Se ele for salvo com erro (JSON inválido), a API mantém a lista anterior e registra o erro no log.
 - Sem `tokens.json` (ou com ele vazio/inválido) a API **não sobe** — o erro aparece no log.
 - O `tokens.json` está no `.gitignore`; o modelo versionado é o `tokens.example.json`.
-- Cada transcrição é registrada no log com o nome do cliente (`journalctl -u trascricao`).
+- Cada transcrição é registrada no log com o nome do cliente (`journalctl -u transcricao`).
 - O serviço roda como o usuário `gigalink`: crie o arquivo com esse usuário (ou ajuste o dono
-  com `sudo chown gigalink: /opt/trascricao/tokens.json`).
+  com `sudo chown gigalink: /opt/transcricao/tokens.json`).
 
 ## Rodar como serviço (Linux / systemd)
 
-O arquivo [`deploy/trascricao.service`](deploy/trascricao.service) sobe a API automaticamente no
-boot e a reinicia em caso de falha. Ele assume o projeto em `/opt/trascricao` e o usuário
+O arquivo [`deploy/transcricao.service`](deploy/transcricao.service) sobe a API automaticamente no
+boot e a reinicia em caso de falha. Ele assume o projeto em `/opt/transcricao` e o usuário
 `gigalink` — ajuste `User`, `Group`, `WorkingDirectory` e `ExecStart` se for diferente.
 
 ```bash
-sudo cp /opt/trascricao/deploy/trascricao.service /etc/systemd/system/
+sudo cp /opt/transcricao/deploy/transcricao.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now trascricao
+sudo systemctl enable --now transcricao
 ```
 
 Comandos úteis:
 
 ```bash
-systemctl status trascricao          # estado do serviço
-journalctl -u trascricao -f          # logs em tempo real
-sudo systemctl restart trascricao    # reiniciar (ex.: após git pull ou mudar o .env)
-sudo systemctl stop trascricao       # parar
-curl http://127.0.0.1:8000/health    # deve retornar "modelos_carregados": true
+systemctl status transcricao          # estado do serviço
+journalctl -u transcricao -f          # logs em tempo real
+sudo systemctl restart transcricao    # reiniciar (ex.: após git pull ou mudar o .env)
+sudo systemctl stop transcricao       # parar
+curl http://127.0.0.1:8000/health     # deve retornar "modelos_carregados": true
 ```
 
 > Pare o `uvicorn` que estiver rodando no terminal antes de iniciar o serviço (mesma porta 8000).
@@ -309,6 +309,36 @@ curl http://127.0.0.1:8000/health    # deve retornar "modelos_carregados": true
 > token ([Clientes e tokens](#clientes-e-tokens)), mas trafega em HTTP puro — fora da rede local,
 > use um proxy com HTTPS na frente. Para restringir ao acesso local, troque
 > `--host 0.0.0.0` por `--host 127.0.0.1` no `ExecStart`.
+
+### Migrando de `trascricao` para `transcricao`
+
+Versões anteriores usavam o nome `trascricao` (serviço e pasta `/opt/trascricao`). Para migrar
+um servidor já instalado:
+
+```bash
+# 1. Para e remove o serviço antigo
+sudo systemctl disable --now trascricao
+sudo rm /etc/systemd/system/trascricao.service
+
+# 2. Renomeia a pasta e atualiza o código
+sudo mv /opt/trascricao /opt/transcricao
+cd /opt/transcricao
+git pull
+
+# 3. Recria o tokens.json se ainda não existir (necessário desde a autenticação por token)
+.venv/bin/python -m app.auth novo <nome-do-cliente>
+
+# 4. Instala e sobe o serviço novo
+sudo cp /opt/transcricao/deploy/transcricao.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now transcricao
+curl http://127.0.0.1:8000/health
+```
+
+> Os executáveis do venv (`.venv/bin/pip`, `.venv/bin/uvicorn`…) guardam o caminho antigo e
+> deixam de funcionar após mover a pasta. O serviço não é afetado (usa `.venv/bin/python -m uvicorn`);
+> para instalar pacotes use `.venv/bin/python -m pip`, ou recrie o venv seguindo a instalação.
+> Se `TOKENS_FILE` estiver definido no `.env` com o caminho antigo, atualize-o.
 
 ## Configuração (`.env`)
 
