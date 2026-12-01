@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     # API
     tokens_file: Path = PROJETO / "tokens.json"  # clientes autorizados (ver app/auth.py)
     max_upload_mb: int = 500
+    max_fila: int = 4  # requisições em andamento (1 processando + as que aguardam a GPU)
     max_duracao_min: int = 240  # duração máxima do áudio (vale também para o CLI)
     ffmpeg_timeout_s: int = 900
 

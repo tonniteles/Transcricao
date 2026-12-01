@@ -11,6 +11,8 @@ Group=gigalink
 WorkingDirectory=/opt/transcricao
 # O .env e o tokens.json são lidos pelo próprio app, da pasta do projeto
 Environment=PYTHONUNBUFFERED=1
+# Temporários dos uploads em disco (/tmp costuma ser tmpfs, na RAM)
+Environment=TMPDIR=/var/tmp
 # python -m uvicorn (e não .venv/bin/uvicorn) continua funcionando se a pasta for movida
 # Escuta em todas as interfaces (acesso pela rede). Use 127.0.0.1 para acesso só local.
 # HTTPS: certificados gerados por deploy/gerar_certificados.sh (pasta certs/)

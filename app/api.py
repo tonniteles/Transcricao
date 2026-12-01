@@ -17,7 +17,7 @@ from app.formatters import to_srt, to_txt
 from app.pipeline import GpuSemMemoria, Processador
 
 log = logging.getLogger("uvicorn.error")
-estado: dict = {}
+estado: dict = {"em_andamento": 0}
 LIMITE_BYTES = settings.max_upload_mb * 1024 * 1024
 ROTAS_PROTEGIDAS = {"/transcrever"}
 
@@ -27,7 +27,7 @@ async def lifespan(app: FastAPI):
     estado["tokens"] = Tokens(settings.tokens_file)  # antes dos modelos: falha rápido se faltar
     estado["processador"] = Processador()
     yield
-    estado.clear()
+    estado.pop("processador", None)
 
 
 app = FastAPI(title="Transcrição + Diarização", lifespan=lifespan)
@@ -40,7 +40,7 @@ CABECALHO_401 = {"WWW-Authenticate": "Bearer"}
 
 @app.middleware("http")
 async def barrar_antes_do_upload(request: Request, call_next):
-    """Recusa token inválido e arquivo grande ANTES de receber o corpo da requisição."""
+    """Recusa token inválido, arquivo grande e fila cheia ANTES de receber o corpo da requisição."""
     if request.method == "POST" and request.url.path in ROTAS_PROTEGIDAS:
         esquema, _, token = request.headers.get("authorization", "").partition(" ")
         if esquema.lower() != "bearer" or estado["tokens"].cliente(token.strip()) is None:
@@ -54,6 +54,20 @@ async def barrar_antes_do_upload(request: Request, call_next):
                 status_code=413,
                 content={"detail": f"Arquivo maior que o limite de {settings.max_upload_mb} MB."},
             )
+
+        # Cada requisição na fila guarda o arquivo em disco até ser processada: limita quantas
+        # podem estar em andamento (processando + aguardando a GPU) ao mesmo tempo
+        if estado["em_andamento"] >= settings.max_fila:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Servidor ocupado: fila de processamento cheia. Tente novamente em instantes."},
+                headers={"Retry-After": "60"},
+            )
+        estado["em_andamento"] += 1
+        try:
+            return await call_next(request)
+        finally:
+            estado["em_andamento"] -= 1
     return await call_next(request)
 
 
@@ -84,6 +98,7 @@ async def transcrever(
         while bloco := await arquivo.read(1024 * 1024):
             tmp.write(bloco)
         caminho = tmp.name
+    await arquivo.close()  # libera já a cópia temporária do upload (senão ficam duas até o fim)
 
     try:
         resultado = await run_in_threadpool(

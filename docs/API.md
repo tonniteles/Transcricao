@@ -198,7 +198,7 @@ Os erros seguem o padrão do FastAPI: corpo JSON com o campo `detail`.
 | `413 Content Too Large` | Corpo da requisição maior que o limite do servidor (`MAX_UPLOAD_MB`, padrão 500 MB). | `"Arquivo maior que o limite de 500 MB."` |
 | `422 Unprocessable Entity` | Campo obrigatório ausente (`arquivo`) ou com tipo/valor inválido (ex.: `formato=pdf`, `num_speakers=abc`). | lista de erros de validação |
 | `500 Internal Server Error` | Falha interna inesperada (ex.: biblioteca CUDA ausente, ffmpeg não instalado no servidor). O `detail` traz um **código** que aparece no log do servidor junto com o erro completo (`journalctl -u transcricao \| grep <código>`). | `"Erro interno ao processar o áudio (código 3f9a1c2e). Informe esse código ao administrador."` |
-| `503 Service Unavailable` | A GPU ficou sem memória. A memória é liberada automaticamente; tente de novo após o tempo do header `Retry-After` (30 s). Se persistir, o áudio pode ser longo demais para a GPU. | `"GPU sem memória para processar este áudio. ..."` |
+| `503 Service Unavailable` | **Fila cheia** (já há `MAX_FILA` requisições em andamento, padrão 4; recusada antes do upload) ou **GPU sem memória** (a memória é liberada automaticamente; se persistir, o áudio pode ser longo demais para a GPU). Tente de novo após o tempo do header `Retry-After`. | `"Servidor ocupado: fila de processamento cheia. ..."` / `"GPU sem memória para processar este áudio. ..."` |
 
 Exemplo de `422`:
 
@@ -220,7 +220,9 @@ Exemplo de `422`:
 
 - O processamento é **síncrono**: a resposta só volta quando a transcrição termina.
 - **Uma requisição é processada por vez** na GPU; as demais aguardam na fila (evita estourar
-  a memória de vídeo). Várias requisições simultâneas são aceitas, mas serão atendidas em sequência.
+  a memória de vídeo). A fila tem tamanho máximo (`MAX_FILA`, padrão 4 requisições contando a
+  que está sendo processada): com ela cheia, a API responde `503` com `Retry-After: 60` antes de
+  receber o arquivo.
 - Referência aproximada numa RTX 3050 com `large-v3-turbo`: alguns segundos por minuto de áudio.
   Áudios longos (1 h+) podem levar vários minutos.
 - **Configure o timeout do seu cliente** de acordo — recomendação: no mínimo **10 minutos**
