@@ -288,6 +288,9 @@ boot e a reinicia em caso de falha. Ele assume o projeto em `/opt/transcricao` e
 `gigalink` — ajuste `User`, `Group`, `WorkingDirectory` e `ExecStart` se for diferente.
 
 ```bash
+# Certificados HTTPS (uma vez; veja a seção abaixo) — rode como o usuário do serviço
+/opt/transcricao/deploy/gerar_certificados.sh
+
 sudo cp /opt/transcricao/deploy/transcricao.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now transcricao
@@ -300,15 +303,43 @@ systemctl status transcricao          # estado do serviço
 journalctl -u transcricao -f          # logs em tempo real
 sudo systemctl restart transcricao    # reiniciar (ex.: após git pull ou mudar o .env)
 sudo systemctl stop transcricao       # parar
-curl http://127.0.0.1:8000/health     # deve retornar "modelos_carregados": true
+curl --cacert /opt/transcricao/certs/ca.crt https://127.0.0.1:8000/health   # "modelos_carregados": true
 ```
 
 > Pare o `uvicorn` que estiver rodando no terminal antes de iniciar o serviço (mesma porta 8000).
-> O serviço escuta em `0.0.0.0` (acessível pela rede em `http://<IP_DO_SERVIDOR>:8000`).
+> O serviço escuta em `0.0.0.0` (acessível pela rede em `https://<IP_DO_SERVIDOR>:8000`).
 > Libere a porta 8000 no firewall se houver um (ex.: `sudo ufw allow 8000/tcp`). A API exige
-> token ([Clientes e tokens](#clientes-e-tokens)), mas trafega em HTTP puro — fora da rede local,
-> use um proxy com HTTPS na frente. Para restringir ao acesso local, troque
-> `--host 0.0.0.0` por `--host 127.0.0.1` no `ExecStart`.
+> token ([Clientes e tokens](#clientes-e-tokens)) e só aceita HTTPS ([Certificados HTTPS](#certificados-https)).
+> Para restringir ao acesso local, troque `--host 0.0.0.0` por `--host 127.0.0.1` no `ExecStart`.
+
+### Certificados HTTPS
+
+O serviço serve HTTPS direto pelo uvicorn, com uma **CA própria** e um certificado do servidor
+assinado por ela, ambos válidos por **30 anos**. O script cria tudo em `/opt/transcricao/certs`
+(fora do git):
+
+```bash
+cd /opt/transcricao
+deploy/gerar_certificados.sh                         # localhost, hostname e IPs da máquina
+deploy/gerar_certificados.sh 200.10.20.30 api.empresa.com.br   # + IPs/nomes extras (NAT, DNS)
+DIAS=36500 deploy/gerar_certificados.sh              # outra validade (100 anos)
+```
+
+| arquivo | uso | quem recebe |
+|---|---|---|
+| `ca.crt` | certificado da CA | **os clientes** — é o único que se distribui |
+| `ca.key` | chave da CA (assina os certificados) | ninguém; guarde também uma cópia offline |
+| `servidor.crt` / `servidor.key` | certificado e chave usados pelo uvicorn | ninguém |
+
+- Rode como o usuário do serviço (`gigalink`), para ele conseguir ler as chaves (permissão `600`).
+- **IP ou nome novo?** Rode o script de novo com o extra e reinicie o serviço. Os extras anteriores
+  são mantidos (`certs/extras.txt`) e a CA é reaproveitada — os clientes **não** precisam de um
+  `ca.crt` novo. Apagar a pasta `certs/` cria uma CA nova, e aí todos os clientes precisam do novo `ca.crt`.
+- Clientes acessam por `https://` e configuram o `ca.crt` — veja
+  [Certificado HTTPS no guia da API](docs/API.md#certificado-https).
+- Veja quando cada certificado vence: `openssl x509 -in certs/servidor.crt -noout -enddate`.
+- Em uso pelo terminal (`uvicorn` manual, sem o serviço) a API continua em HTTP; para HTTPS
+  acrescente `--ssl-keyfile certs/servidor.key --ssl-certfile certs/servidor.crt`.
 
 ### Migrando de `trascricao` para `transcricao`
 
@@ -328,12 +359,17 @@ git pull
 # 3. Recria o tokens.json se ainda não existir (necessário desde a autenticação por token)
 .venv/bin/python -m app.auth novo <nome-do-cliente>
 
-# 4. Instala e sobe o serviço novo
+# 4. Gera os certificados HTTPS (necessário desde o suporte a HTTPS)
+deploy/gerar_certificados.sh
+
+# 5. Instala e sobe o serviço novo
 sudo cp /opt/transcricao/deploy/transcricao.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now transcricao
-curl http://127.0.0.1:8000/health
+curl --cacert certs/ca.crt https://127.0.0.1:8000/health
 ```
+
+Depois, entregue o `certs/ca.crt` aos clientes e avise que a URL passou a ser `https://`.
 
 > Os executáveis do venv (`.venv/bin/pip`, `.venv/bin/uvicorn`…) guardam o caminho antigo e
 > deixam de funcionar após mover a pasta. O serviço não é afetado (usa `.venv/bin/python -m uvicorn`);

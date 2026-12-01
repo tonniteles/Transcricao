@@ -13,7 +13,9 @@ WorkingDirectory=/opt/transcricao
 Environment=PYTHONUNBUFFERED=1
 # python -m uvicorn (e não .venv/bin/uvicorn) continua funcionando se a pasta for movida
 # Escuta em todas as interfaces (acesso pela rede). Use 127.0.0.1 para acesso só local.
-ExecStart=/opt/transcricao/.venv/bin/python -m uvicorn app.api:app --host 0.0.0.0 --port 8000
+# HTTPS: certificados gerados por deploy/gerar_certificados.sh (pasta certs/)
+ExecStart=/opt/transcricao/.venv/bin/python -m uvicorn app.api:app --host 0.0.0.0 --port 8000 \
+    --ssl-keyfile /opt/transcricao/certs/servidor.key --ssl-certfile /opt/transcricao/certs/servidor.crt
 Restart=on-failure
 RestartSec=10
 # O carregamento dos modelos na GPU pode demorar no primeiro start (download)

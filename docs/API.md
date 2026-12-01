@@ -1,11 +1,13 @@
 # API de Transcrição e Diarização — Guia de Consumo
 
-API HTTP local que recebe um arquivo de áudio e devolve a transcrição separada por locutor
+API HTTPS local que recebe um arquivo de áudio e devolve a transcrição separada por locutor
 (quem falou o quê, com tempos de início e fim).
 
-- **URL base (padrão):** `http://<IP_DO_SERVIDOR>:8000`
-  (substitua `<IP_DO_SERVIDOR>` pelo IP da máquina onde a API roda, ex.: `http://192.168.0.50:8000`;
-  na própria máquina use `http://127.0.0.1:8000`)
+- **URL base (padrão):** `https://<IP_DO_SERVIDOR>:8000`
+  (substitua `<IP_DO_SERVIDOR>` pelo IP da máquina onde a API roda, ex.: `https://192.168.0.50:8000`;
+  na própria máquina use `https://127.0.0.1:8000`)
+- **HTTPS:** certificado próprio do servidor — o cliente precisa confiar no arquivo `ca.crt`
+  (ver [Certificado HTTPS](#certificado-https))
 - **Formato de envio:** `multipart/form-data`
 - **Autenticação:** token por cliente no header `Authorization: Bearer <token>` (ver [Autenticação](#autenticação))
 - **Tamanho máximo do upload:** 500 MB por padrão (`MAX_UPLOAD_MB` no `.env` do servidor)
@@ -14,13 +16,13 @@ API HTTP local que recebe um arquivo de áudio e devolve a transcrição separad
 
 > **Acesso pela rede:** o serviço systemd escuta em `0.0.0.0:8000`, ou seja, aceita conexões
 > de outras máquinas. Se houver firewall no servidor, libere a porta (ex.: `sudo ufw allow 8000/tcp`).
-> O tráfego é HTTP puro (sem criptografia): o token trafega em texto claro. Fora da rede local,
-> coloque um proxy com HTTPS (nginx, Caddy…) na frente.
+> O tráfego é criptografado (HTTPS); conexões em `http://` não são aceitas.
 
 ---
 
 ## Sumário
 
+- [Certificado HTTPS](#certificado-https)
 - [Autenticação](#autenticação)
 - [Endpoints](#endpoints)
   - [GET /health](#get-health)
@@ -34,6 +36,33 @@ API HTTP local que recebe um arquivo de áudio e devolve a transcrição separad
   - [JavaScript / Node.js](#javascript--nodejs)
   - [PHP](#php)
 - [Boas práticas](#boas-práticas)
+
+---
+
+## Certificado HTTPS
+
+A API usa um certificado emitido por uma autoridade certificadora (CA) **própria do servidor**,
+não por uma CA pública. Por isso o cliente precisa receber do administrador o arquivo **`ca.crt`**
+e configurá-lo como confiável — sem isso a conexão falha com erro de certificado
+(`SSL certificate problem: unable to get local issuer certificate`, `CERTIFICATE_VERIFY_FAILED`…).
+
+| Cliente | Como confiar no `ca.crt` |
+|---|---|
+| curl | `curl --cacert ca.crt ...` |
+| Python `requests` | `requests.post(..., verify="ca.crt")` |
+| Python `httpx` | `httpx.Client(verify="ca.crt")` |
+| Node.js | variável de ambiente `NODE_EXTRA_CA_CERTS=/caminho/ca.crt` ao iniciar o processo |
+| PHP (cURL) | `CURLOPT_CAINFO => "/caminho/ca.crt"` |
+| Linux (todo o sistema) | `sudo cp ca.crt /usr/local/share/ca-certificates/transcricao.crt && sudo update-ca-certificates` |
+| Windows (todo o sistema) | PowerShell como administrador: `Import-Certificate -FilePath ca.crt -CertStoreLocation Cert:\LocalMachine\Root` |
+| Navegador (Swagger em `/docs`) | instale no sistema (linhas acima) ou importe nas configurações de certificados do navegador, como **autoridade** |
+
+- O certificado vale para o IP/nome do servidor cadastrado nele. Acessar por outro IP ou nome
+  dá erro de nome (`hostname mismatch`) — peça ao administrador para incluí-lo.
+- **Não desative a verificação** (`curl -k`, `verify=False`, `CURLOPT_SSL_VERIFYPEER => false`):
+  a criptografia continua, mas qualquer máquina no caminho poderia se passar pelo servidor e
+  capturar o token.
+- O `ca.crt` é público (pode ser distribuído livremente); o que é secreto fica só no servidor.
 
 ---
 
@@ -206,22 +235,23 @@ Exemplo de `422`:
 
 ```bash
 TOKEN="seu_token_aqui"
+# Todos os comandos usam --cacert ca.crt (certificado da API, fornecido pelo administrador)
 
 # JSON (padrão), 2 locutores
-curl -H "Authorization: Bearer $TOKEN" -F "arquivo=@reuniao.mp3" -F "num_speakers=2" \
-     http://<IP_DO_SERVIDOR>:8000/transcrever
+curl --cacert ca.crt -H "Authorization: Bearer $TOKEN" -F "arquivo=@reuniao.mp3" -F "num_speakers=2" \
+     https://<IP_DO_SERVIDOR>:8000/transcrever
 
 # Texto legível salvo em arquivo
-curl -H "Authorization: Bearer $TOKEN" -F "arquivo=@reuniao.mp3" -F "formato=txt" \
-     -o reuniao.txt http://<IP_DO_SERVIDOR>:8000/transcrever
+curl --cacert ca.crt -H "Authorization: Bearer $TOKEN" -F "arquivo=@reuniao.mp3" -F "formato=txt" \
+     -o reuniao.txt https://<IP_DO_SERVIDOR>:8000/transcrever
 
 # Legenda SRT, idioma inglês, entre 2 e 5 locutores
-curl -H "Authorization: Bearer $TOKEN" \
+curl --cacert ca.crt -H "Authorization: Bearer $TOKEN" \
      -F "arquivo=@video.mp4" -F "idioma=en" -F "min_speakers=2" -F "max_speakers=5" \
-     -F "formato=srt" -o video.srt http://<IP_DO_SERVIDOR>:8000/transcrever
+     -F "formato=srt" -o video.srt https://<IP_DO_SERVIDOR>:8000/transcrever
 
 # Healthcheck (não exige token)
-curl http://<IP_DO_SERVIDOR>:8000/health
+curl --cacert ca.crt https://<IP_DO_SERVIDOR>:8000/health
 ```
 
 No Windows (PowerShell) use `curl.exe` no lugar de `curl`.
@@ -232,7 +262,7 @@ No Windows (PowerShell) use `curl.exe` no lugar de `curl`.
 import os
 import requests
 
-URL = "http://<IP_DO_SERVIDOR>:8000/transcrever"
+URL = "https://<IP_DO_SERVIDOR>:8000/transcrever"
 TOKEN = os.environ["TRANSCRICAO_TOKEN"]  # não deixe o token fixo no código
 
 with open("reuniao.mp3", "rb") as f:
@@ -242,6 +272,7 @@ with open("reuniao.mp3", "rb") as f:
         files={"arquivo": ("reuniao.mp3", f)},
         data={"num_speakers": 2, "idioma": "pt", "formato": "json"},
         timeout=600,  # segundos — áudios longos demoram
+        verify="ca.crt",  # certificado da API (fornecido pelo administrador)
     )
 
 if resp.status_code != 200:
@@ -263,10 +294,10 @@ import httpx
 TOKEN = os.environ["TRANSCRICAO_TOKEN"]
 
 async def transcrever(caminho: str) -> dict:
-    async with httpx.AsyncClient(timeout=600) as client:
+    async with httpx.AsyncClient(timeout=600, verify="ca.crt") as client:
         with open(caminho, "rb") as f:
             resp = await client.post(
-                "http://<IP_DO_SERVIDOR>:8000/transcrever",
+                "https://<IP_DO_SERVIDOR>:8000/transcrever",
                 headers={"Authorization": f"Bearer {TOKEN}"},
                 files={"arquivo": (caminho, f)},
                 data={"num_speakers": "2"},
@@ -279,7 +310,8 @@ print(asyncio.run(transcrever("reuniao.mp3")))
 
 ### JavaScript / Node.js
 
-Node.js 18+ (fetch nativo):
+Node.js 18+ (fetch nativo). Inicie o processo com o certificado da API:
+`NODE_EXTRA_CA_CERTS=/caminho/ca.crt node app.mjs`
 
 ```javascript
 import { readFile } from "node:fs/promises";
@@ -290,7 +322,7 @@ form.append("arquivo", new Blob([audio]), "reuniao.mp3");
 form.append("num_speakers", "2");
 form.append("formato", "json");
 
-const resp = await fetch("http://<IP_DO_SERVIDOR>:8000/transcrever", {
+const resp = await fetch("https://<IP_DO_SERVIDOR>:8000/transcrever", {
   method: "POST",
   headers: { Authorization: `Bearer ${process.env.TRANSCRICAO_TOKEN}` },
   body: form,
@@ -313,7 +345,7 @@ const form = new FormData();
 form.append("arquivo", input.files[0]);
 form.append("num_speakers", "2");
 
-const resp = await fetch("http://<IP_DO_SERVIDOR>:8000/transcrever", {
+const resp = await fetch("https://<IP_DO_SERVIDOR>:8000/transcrever", {
   method: "POST",
   headers: { Authorization: `Bearer ${token}` },
   body: form,
@@ -321,6 +353,7 @@ const resp = await fetch("http://<IP_DO_SERVIDOR>:8000/transcrever", {
 const resultado = await resp.json();
 ```
 
+> O navegador só aceita a conexão se o `ca.crt` estiver instalado no sistema/navegador.
 > Chamadas direto do navegador a partir de outra origem exigem CORS habilitado na API
 > (não vem ativado por padrão). Além disso, qualquer token usado no navegador fica visível para
 > o usuário: prefira chamar a API pelo seu back-end.
@@ -329,11 +362,12 @@ const resultado = await resp.json();
 
 ```php
 <?php
-$ch = curl_init("http://<IP_DO_SERVIDOR>:8000/transcrever");
+$ch = curl_init("https://<IP_DO_SERVIDOR>:8000/transcrever");
 curl_setopt_array($ch, [
     CURLOPT_POST           => true,
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_TIMEOUT        => 600,
+    CURLOPT_CAINFO         => "/caminho/ca.crt", // certificado da API
     CURLOPT_HTTPHEADER     => ["Authorization: Bearer " . getenv("TRANSCRICAO_TOKEN")],
     CURLOPT_POSTFIELDS     => [
         "arquivo"      => new CURLFile("reuniao.mp3"),
