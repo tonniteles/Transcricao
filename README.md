@@ -23,8 +23,8 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
 # PyTorch com CUDA 12.6
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
-pip install -r requirements.txt
+.\.venv\Scripts\python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
+.\.venv\Scripts\python -m pip install -r requirements.txt
 
 copy .env.example .env   # e preencha HF_TOKEN
 ```
@@ -38,9 +38,6 @@ O Python 3.13 que já vem no Debian 13 é usado direto (no Debian 12 é o 3.11, 
 ### 0. Preparação
 
 ```bash
-# (opcional) corrige o aviso "sudo: unable to resolve host <nome>"
-echo "127.0.1.1 $(hostname)" | sudo tee -a /etc/hosts
-
 # A GPU precisa aparecer aqui. Em VM, é necessário PCI passthrough da placa.
 lspci | grep -i nvidia
 ```
@@ -134,9 +131,9 @@ python3 -m venv .venv
 source .venv/bin/activate
 
 # PyTorch com CUDA 12.6
-pip install --upgrade pip
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
-pip install -r requirements.txt
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
+.venv/bin/python -m pip install -r requirements.txt
 
 cp .env.example .env     # e preencha HF_TOKEN
 ```
@@ -163,13 +160,13 @@ python3.13 -m venv .venv
 source .venv/bin/activate
 
 # PyTorch com CUDA 12.6
-pip install --upgrade pip
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
 
 # Dependências do projeto usando uma pasta temporária em disco
 # (evita "No space left on device" quando o /tmp é tmpfs pequeno)
 mkdir -p ~/pip_tmp ~/pip_cache
-TMPDIR=~/pip_tmp pip install --cache-dir=~/pip_cache -r requirements.txt
+TMPDIR=~/pip_tmp .venv/bin/python -m pip install --cache-dir=~/pip_cache -r requirements.txt
 rm -rf ~/pip_tmp ~/pip_cache
 
 cp .env.example .env     # e preencha HF_TOKEN
@@ -482,7 +479,7 @@ sistemas é um tmpfs (em memória) pequeno. Use uma pasta temporária provisóri
 
 ```bash
 mkdir -p ~/pip_tmp ~/pip_cache
-TMPDIR=~/pip_tmp pip install --cache-dir=~/pip_cache -r requirements.txt
+TMPDIR=~/pip_tmp .venv/bin/python -m pip install --cache-dir=~/pip_cache -r requirements.txt
 rm -rf ~/pip_tmp ~/pip_cache
 ```
 
@@ -508,7 +505,7 @@ O faster-whisper usa cuBLAS/cuDNN do **CUDA 12**. Elas vêm no `requirements.txt
 as carrega sozinho (`app/cuda_libs.py`). Se o erro aparecer, instale-as e reinicie o `uvicorn`:
 
 ```bash
-pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12>=9,<10"
+.venv/bin/python -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12>=9,<10"
 ```
 
 Se ainda assim falhar, exporte o caminho manualmente antes de subir o servidor:
