@@ -18,6 +18,8 @@ API HTTPS local que recebe um arquivo de áudio e devolve a transcrição separa
 > **Acesso pela rede:** o serviço systemd escuta em `0.0.0.0:8000`, ou seja, aceita conexões
 > de outras máquinas. Se houver firewall no servidor, libere a porta (ex.: `sudo ufw allow 8000/tcp`).
 > O tráfego é criptografado (HTTPS); conexões em `http://` não são aceitas.
+> O servidor pode aceitar conexões **apenas de IPs cadastrados** no firewall: se a conexão não
+> abrir (timeout / recusada), informe ao administrador o IP público de onde seu sistema acessa a API.
 
 ---
 
@@ -79,6 +81,10 @@ Authorization: Bearer <seu_token>
 - `GET /health` não exige token (nem `/docs` e `/openapi.json`, quando habilitados).
 - Com o Swagger habilitado (`/docs`), clique em **Authorize** e cole o token para testar pelo navegador.
 - Token ausente, inválido ou revogado → `401 Unauthorized`.
+- **Bloqueio automático:** um IP que erra o token **10 vezes em 10 minutos** fica bloqueado
+  por **1 hora** — nesse período as conexões simplesmente não abrem (timeout / recusada), em
+  qualquer endpoint. Não repita automaticamente uma chamada que recebeu `401`: corrija o token.
+  Se o bloqueio acontecer por engano, peça ao administrador para liberar o IP.
 - O token e o tamanho do arquivo são verificados **antes** do upload: uma chamada recusada
   não chega a transferir o áudio.
 - Guarde o token como senha (variável de ambiente / cofre de segredos), nunca no código-fonte
@@ -111,12 +117,20 @@ Transcreve e diariza um arquivo de áudio.
 
 | Campo | Tipo | Obrigatório | Padrão | Descrição |
 |---|---|---|---|---|
-| `arquivo` | arquivo | **sim** | — | Áudio ou vídeo em qualquer formato suportado pelo ffmpeg: `mp3`, `wav`, `m4a`, `ogg`, `opus`, `flac`, `aac`, `wma`, `mp4`, `webm`… |
+| `arquivo` | arquivo | **sim** | — | Áudio ou vídeo nos formatos aceitos: `mp3`, `wav`, `m4a`, `mp4`, `mov`, `ogg`, `opus`, `flac`, `aac`, `wma`, `webm`, `mkv`, `avi`, `3gp`, `amr`, `aiff`, `ac3`, `ts`… (ver [Formatos aceitos](#formatos-aceitos)) |
 | `idioma` | texto | não | `WHISPER_LANGUAGE` do `.env` (`pt`) | Código do idioma: `pt`, `en`, `es`… Aceita também `pt-BR`/`pt_BR` (normalizado para `pt`). Envie vazio no `.env` para detecção automática. |
 | `num_speakers` | inteiro | não | automático | Número **exato** de locutores. Quando conhecido, melhora bastante a separação. |
 | `min_speakers` | inteiro | não | automático | Mínimo de locutores (ignorado se `num_speakers` for enviado). |
 | `max_speakers` | inteiro | não | automático | Máximo de locutores (ignorado se `num_speakers` for enviado). |
 | `formato` | texto | não | `json` | Formato da resposta: `json`, `txt` ou `srt`. |
+
+#### Formatos aceitos
+
+O formato é identificado pelo **conteúdo** do arquivo (o nome/extensão é só uma dica). São aceitos
+os formatos comuns de áudio e vídeo — MP3, WAV, AIFF, CAF, FLAC, Ogg/Opus/Vorbis, AAC (ADTS),
+AC-3, AMR, WMA/ASF, MP4/M4A/MOV/3GP, Matroska/WebM, AVI, FLV, MPEG-TS/MPEG-PS, RealMedia, entre
+outros. **Não são aceitos** playlists e listas de arquivos (`.m3u8`/HLS, `ffconcat`, DASH) nem
+imagens: retornam `400`. De vídeos, só a trilha de áudio é usada.
 
 **Dicas de uso dos locutores**
 
@@ -192,11 +206,12 @@ Os erros seguem o padrão do FastAPI: corpo JSON com o campo `detail`.
 
 | Status | Quando acontece | Exemplo de `detail` |
 |---|---|---|
-| `400 Bad Request` | Arquivo inválido, corrompido, sem trilha de áudio, mais longo que o limite (`MAX_DURACAO_MIN`, padrão 240 min), ou idioma não suportado. | `"Não foi possível decodificar o arquivo: formato não suportado, corrompido ou sem trilha de áudio."` / `"Arquivo de áudio vazio ou sem trilha de áudio."` / `"'xx' is not a valid language code ..."` |
+| `400 Bad Request` | Arquivo inválido, corrompido, sem trilha de áudio, em formato não aceito (ex.: playlist), mais longo que o limite (`MAX_DURACAO_MIN`, padrão 240 min), ou idioma não suportado. | `"Não foi possível decodificar o arquivo: formato não suportado, corrompido ou sem trilha de áudio."` / `"Áudio maior que o limite de 240 minutos."` / `"A decodificação do áudio demorou demais (arquivo inválido ou malformado)."` / `"Arquivo de áudio vazio ou sem trilha de áudio."` / `"'xx' is not a valid language code ..."` |
 | `401 Unauthorized` | Token ausente, inválido ou revogado, ou header `Authorization` fora do formato `Bearer <token>`. | `"Token ausente ou inválido."` |
 | `411 Length Required` | Requisição sem o header `Content-Length` (envio em *chunked*). Os clientes HTTP comuns enviam esse header automaticamente em uploads de arquivo. | `"Header Content-Length obrigatório."` |
 | `413 Content Too Large` | Corpo da requisição maior que o limite do servidor (`MAX_UPLOAD_MB`, padrão 500 MB). | `"Arquivo maior que o limite de 500 MB."` |
 | `422 Unprocessable Entity` | Campo obrigatório ausente (`arquivo`) ou com tipo/valor inválido (ex.: `formato=pdf`, `num_speakers=abc`). | lista de erros de validação |
+| *(sem resposta: timeout ou conexão recusada)* | IP bloqueado por erros de token (1 h) ou não liberado no firewall do servidor — ver [Autenticação](#autenticação). | — |
 | `500 Internal Server Error` | Falha interna inesperada (ex.: biblioteca CUDA ausente, ffmpeg não instalado no servidor). O `detail` traz um **código** que aparece no log do servidor junto com o erro completo (`journalctl -u transcricao \| grep <código>`). | `"Erro interno ao processar o áudio (código 3f9a1c2e). Informe esse código ao administrador."` |
 | `503 Service Unavailable` | **Fila cheia** (já há `MAX_FILA` requisições em andamento, padrão 4; recusada antes do upload) ou **GPU sem memória** (a memória é liberada automaticamente; se persistir, o áudio pode ser longo demais para a GPU). Tente de novo após o tempo do header `Retry-After`. | `"Servidor ocupado: fila de processamento cheia. ..."` / `"GPU sem memória para processar este áudio. ..."` |
 
@@ -398,7 +413,9 @@ foreach ($resultado["falas"] as $f) {
 ## Boas práticas
 
 1. **Informe `num_speakers` sempre que souber** — é o que mais melhora a diarização.
-2. **Ajuste o timeout do cliente** (≥ 10 min) e trate `400`/`401`/`413`/`422`/`500`/`503` separadamente (só `503` vale repetir automaticamente).
+2. **Ajuste o timeout do cliente** (≥ 10 min) e trate `400`/`401`/`413`/`422`/`500`/`503` separadamente.
+   Só `503` vale repetir automaticamente (respeitando o `Retry-After`); **nunca repita em `401`** —
+   erros de token seguidos bloqueiam o seu IP por 1 hora.
 3. **Verifique `GET /health`** antes de enviar lotes, especialmente logo após reiniciar o serviço.
 4. **Envie arquivos em sequência** em processamentos em lote — a API já serializa o uso da GPU,
    então paralelizar no cliente não acelera e só aumenta o tempo de espera de cada requisição.
