@@ -7,18 +7,21 @@ API HTTP local que recebe um arquivo de áudio e devolve a transcrição separad
   (substitua `<IP_DO_SERVIDOR>` pelo IP da máquina onde a API roda, ex.: `http://192.168.0.50:8000`;
   na própria máquina use `http://127.0.0.1:8000`)
 - **Formato de envio:** `multipart/form-data`
-- **Autenticação:** nenhuma (use apenas em rede confiável)
+- **Autenticação:** token por cliente no header `Authorization: Bearer <token>` (ver [Autenticação](#autenticação))
+- **Tamanho máximo do upload:** 500 MB por padrão (`MAX_UPLOAD_MB` no `.env` do servidor)
 - **Documentação interativa (Swagger):** `GET /docs`
 - **Especificação OpenAPI:** `GET /openapi.json`
 
 > **Acesso pela rede:** o serviço systemd escuta em `0.0.0.0:8000`, ou seja, aceita conexões
 > de outras máquinas. Se houver firewall no servidor, libere a porta (ex.: `sudo ufw allow 8000/tcp`).
-> A API não tem autenticação — exponha apenas em rede confiável.
+> O tráfego é HTTP puro (sem criptografia): o token trafega em texto claro. Fora da rede local,
+> coloque um proxy com HTTPS (nginx, Caddy…) na frente.
 
 ---
 
 ## Sumário
 
+- [Autenticação](#autenticação)
 - [Endpoints](#endpoints)
   - [GET /health](#get-health)
   - [POST /transcrever](#post-transcrever)
@@ -31,6 +34,25 @@ API HTTP local que recebe um arquivo de áudio e devolve a transcrição separad
   - [JavaScript / Node.js](#javascript--nodejs)
   - [PHP](#php)
 - [Boas práticas](#boas-práticas)
+
+---
+
+## Autenticação
+
+Cada sistema/cliente recebe um token próprio, cadastrado pelo administrador do servidor
+(veja "Clientes e tokens" no README). Envie-o em toda chamada a `POST /transcrever`:
+
+```http
+Authorization: Bearer <seu_token>
+```
+
+- `GET /health`, `/docs` e `/openapi.json` não exigem token.
+- No Swagger (`/docs`), clique em **Authorize** e cole o token para testar pelo navegador.
+- Token ausente, inválido ou revogado → `401 Unauthorized`.
+- O token e o tamanho do arquivo são verificados **antes** do upload: uma chamada recusada
+  não chega a transferir o áudio.
+- Guarde o token como senha (variável de ambiente / cofre de segredos), nunca no código-fonte
+  ou no front-end de um site.
 
 ---
 
@@ -55,7 +77,7 @@ Verifica se o serviço está no ar e se os modelos já foram carregados na GPU.
 
 Transcreve e diariza um arquivo de áudio.
 
-**Content-Type:** `multipart/form-data`
+**Content-Type:** `multipart/form-data` · **Autenticação:** `Authorization: Bearer <token>` (obrigatória)
 
 | Campo | Tipo | Obrigatório | Padrão | Descrição |
 |---|---|---|---|---|
@@ -141,6 +163,9 @@ Os erros seguem o padrão do FastAPI: corpo JSON com o campo `detail`.
 | Status | Quando acontece | Exemplo de `detail` |
 |---|---|---|
 | `400 Bad Request` | Arquivo inválido, corrompido, sem trilha de áudio, ou idioma não suportado. | `"Falha ao decodificar o áudio: ..."` / `"Arquivo de áudio vazio ou sem trilha de áudio."` / `"'xx' is not a valid language code ..."` |
+| `401 Unauthorized` | Token ausente, inválido ou revogado, ou header `Authorization` fora do formato `Bearer <token>`. | `"Token ausente ou inválido."` |
+| `411 Length Required` | Requisição sem o header `Content-Length` (envio em *chunked*). Os clientes HTTP comuns enviam esse header automaticamente em uploads de arquivo. | `"Header Content-Length obrigatório."` |
+| `413 Content Too Large` | Corpo da requisição maior que o limite do servidor (`MAX_UPLOAD_MB`, padrão 500 MB). | `"Arquivo maior que o limite de 500 MB."` |
 | `422 Unprocessable Entity` | Campo obrigatório ausente (`arquivo`) ou com tipo/valor inválido (ex.: `formato=pdf`, `num_speakers=abc`). | lista de erros de validação |
 | `500 Internal Server Error` | Falha interna (ex.: falta de memória na GPU, biblioteca CUDA ausente). Ver logs: `journalctl -u trascricao -f`. | `"Internal Server Error"` |
 
@@ -170,7 +195,7 @@ Exemplo de `422`:
 - **Configure o timeout do seu cliente** de acordo — recomendação: no mínimo **10 minutos**
   para áudios de até 1 hora. Muitos clientes HTTP usam 30–60 s por padrão e vão abortar antes.
 - Se houver um proxy reverso (nginx etc.) na frente, aumente também `client_max_body_size`
-  e `proxy_read_timeout`.
+  (para pelo menos o `MAX_UPLOAD_MB` da API) e `proxy_read_timeout`.
 
 ---
 
@@ -179,19 +204,22 @@ Exemplo de `422`:
 ### curl
 
 ```bash
+TOKEN="seu_token_aqui"
+
 # JSON (padrão), 2 locutores
-curl -F "arquivo=@reuniao.mp3" -F "num_speakers=2" \
+curl -H "Authorization: Bearer $TOKEN" -F "arquivo=@reuniao.mp3" -F "num_speakers=2" \
      http://<IP_DO_SERVIDOR>:8000/transcrever
 
 # Texto legível salvo em arquivo
-curl -F "arquivo=@reuniao.mp3" -F "formato=txt" \
+curl -H "Authorization: Bearer $TOKEN" -F "arquivo=@reuniao.mp3" -F "formato=txt" \
      -o reuniao.txt http://<IP_DO_SERVIDOR>:8000/transcrever
 
 # Legenda SRT, idioma inglês, entre 2 e 5 locutores
-curl -F "arquivo=@video.mp4" -F "idioma=en" -F "min_speakers=2" -F "max_speakers=5" \
+curl -H "Authorization: Bearer $TOKEN" \
+     -F "arquivo=@video.mp4" -F "idioma=en" -F "min_speakers=2" -F "max_speakers=5" \
      -F "formato=srt" -o video.srt http://<IP_DO_SERVIDOR>:8000/transcrever
 
-# Healthcheck
+# Healthcheck (não exige token)
 curl http://<IP_DO_SERVIDOR>:8000/health
 ```
 
@@ -200,13 +228,16 @@ No Windows (PowerShell) use `curl.exe` no lugar de `curl`.
 ### Python (requests)
 
 ```python
+import os
 import requests
 
 URL = "http://<IP_DO_SERVIDOR>:8000/transcrever"
+TOKEN = os.environ["TRANSCRICAO_TOKEN"]  # não deixe o token fixo no código
 
 with open("reuniao.mp3", "rb") as f:
     resp = requests.post(
         URL,
+        headers={"Authorization": f"Bearer {TOKEN}"},
         files={"arquivo": ("reuniao.mp3", f)},
         data={"num_speakers": 2, "idioma": "pt", "formato": "json"},
         timeout=600,  # segundos — áudios longos demoram
@@ -225,13 +256,17 @@ Python assíncrono (httpx):
 
 ```python
 import asyncio
+import os
 import httpx
+
+TOKEN = os.environ["TRANSCRICAO_TOKEN"]
 
 async def transcrever(caminho: str) -> dict:
     async with httpx.AsyncClient(timeout=600) as client:
         with open(caminho, "rb") as f:
             resp = await client.post(
                 "http://<IP_DO_SERVIDOR>:8000/transcrever",
+                headers={"Authorization": f"Bearer {TOKEN}"},
                 files={"arquivo": (caminho, f)},
                 data={"num_speakers": "2"},
             )
@@ -256,6 +291,7 @@ form.append("formato", "json");
 
 const resp = await fetch("http://<IP_DO_SERVIDOR>:8000/transcrever", {
   method: "POST",
+  headers: { Authorization: `Bearer ${process.env.TRANSCRICAO_TOKEN}` },
   body: form,
   signal: AbortSignal.timeout(600_000), // 10 min
 });
@@ -276,12 +312,17 @@ const form = new FormData();
 form.append("arquivo", input.files[0]);
 form.append("num_speakers", "2");
 
-const resp = await fetch("http://<IP_DO_SERVIDOR>:8000/transcrever", { method: "POST", body: form });
+const resp = await fetch("http://<IP_DO_SERVIDOR>:8000/transcrever", {
+  method: "POST",
+  headers: { Authorization: `Bearer ${token}` },
+  body: form,
+});
 const resultado = await resp.json();
 ```
 
 > Chamadas direto do navegador a partir de outra origem exigem CORS habilitado na API
-> (não vem ativado por padrão).
+> (não vem ativado por padrão). Além disso, qualquer token usado no navegador fica visível para
+> o usuário: prefira chamar a API pelo seu back-end.
 
 ### PHP
 
@@ -292,6 +333,7 @@ curl_setopt_array($ch, [
     CURLOPT_POST           => true,
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_TIMEOUT        => 600,
+    CURLOPT_HTTPHEADER     => ["Authorization: Bearer " . getenv("TRANSCRICAO_TOKEN")],
     CURLOPT_POSTFIELDS     => [
         "arquivo"      => new CURLFile("reuniao.mp3"),
         "num_speakers" => 2,
@@ -318,7 +360,7 @@ foreach ($resultado["falas"] as $f) {
 ## Boas práticas
 
 1. **Informe `num_speakers` sempre que souber** — é o que mais melhora a diarização.
-2. **Ajuste o timeout do cliente** (≥ 10 min) e trate `400`/`422`/`500` separadamente.
+2. **Ajuste o timeout do cliente** (≥ 10 min) e trate `400`/`401`/`413`/`422`/`500` separadamente.
 3. **Verifique `GET /health`** antes de enviar lotes, especialmente logo após reiniciar o serviço.
 4. **Envie arquivos em sequência** em processamentos em lote — a API já serializa o uso da GPU,
    então paralelizar no cliente não acelera e só aumenta o tempo de espera de cada requisição.

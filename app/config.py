@@ -5,7 +5,8 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # .env na raiz do projeto, independente do diretório de onde o programa é executado
-ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+PROJETO = Path(__file__).resolve().parent.parent
+ENV_FILE = PROJETO / ".env"
 
 
 class Settings(BaseSettings):
@@ -24,6 +25,10 @@ class Settings(BaseSettings):
     diarization_model: str = "pyannote/speaker-diarization-community-1"
     min_speakers: int | None = None
     max_speakers: int | None = None
+
+    # API
+    tokens_file: Path = PROJETO / "tokens.json"  # clientes autorizados (ver app/auth.py)
+    max_upload_mb: int = 500
 
 
 settings = Settings()

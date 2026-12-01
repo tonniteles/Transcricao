@@ -1,27 +1,66 @@
+import logging
 import os
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.auth import Tokens
+from app.config import settings
 from app.formatters import to_srt, to_txt
 from app.pipeline import Processador
 
+log = logging.getLogger("uvicorn.error")
 estado: dict = {}
+LIMITE_BYTES = settings.max_upload_mb * 1024 * 1024
+ROTAS_PROTEGIDAS = {"/transcrever"}
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    estado["tokens"] = Tokens(settings.tokens_file)  # antes dos modelos: falha rápido se faltar
     estado["processador"] = Processador()
     yield
     estado.clear()
 
 
 app = FastAPI(title="Transcrição + Diarização", lifespan=lifespan)
+bearer = HTTPBearer(auto_error=False, description="Token do cliente cadastrado em tokens.json")
+
+
+NAO_AUTORIZADO = "Token ausente ou inválido."
+CABECALHO_401 = {"WWW-Authenticate": "Bearer"}
+
+
+@app.middleware("http")
+async def barrar_antes_do_upload(request: Request, call_next):
+    """Recusa token inválido e arquivo grande ANTES de receber o corpo da requisição."""
+    if request.method == "POST" and request.url.path in ROTAS_PROTEGIDAS:
+        esquema, _, token = request.headers.get("authorization", "").partition(" ")
+        if esquema.lower() != "bearer" or estado["tokens"].cliente(token.strip()) is None:
+            return JSONResponse(status_code=401, content={"detail": NAO_AUTORIZADO}, headers=CABECALHO_401)
+
+        tamanho = request.headers.get("content-length")
+        if tamanho is None:
+            return JSONResponse(status_code=411, content={"detail": "Header Content-Length obrigatório."})
+        if not tamanho.isdigit() or int(tamanho) > LIMITE_BYTES:
+            return JSONResponse(
+                status_code=413,
+                content={"detail": f"Arquivo maior que o limite de {settings.max_upload_mb} MB."},
+            )
+    return await call_next(request)
+
+
+def autenticar(cred: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
+    cliente = estado["tokens"].cliente(cred.credentials if cred else None)
+    if cliente is None:
+        raise HTTPException(status_code=401, detail=NAO_AUTORIZADO, headers=CABECALHO_401)
+    return cliente
 
 
 @app.get("/health")
@@ -37,6 +76,7 @@ async def transcrever(
     min_speakers: int | None = Form(None),
     max_speakers: int | None = Form(None),
     formato: Literal["json", "txt", "srt"] = Form("json"),
+    cliente: str = Depends(autenticar),
 ):
     sufixo = Path(arquivo.filename or "").suffix
     with tempfile.NamedTemporaryFile(delete=False, suffix=sufixo) as tmp:
@@ -50,10 +90,15 @@ async def transcrever(
             caminho, idioma, num_speakers, min_speakers, max_speakers,
         )
     except ValueError as e:
+        log.warning("cliente=%s arquivo=%s erro=%s", cliente, arquivo.filename, e)
         raise HTTPException(status_code=400, detail=str(e))
     finally:
         os.remove(caminho)
 
+    log.info(
+        "cliente=%s arquivo=%s duracao=%ss processamento=%ss",
+        cliente, arquivo.filename, resultado["duracao"], resultado["tempo_processamento"],
+    )
     if formato == "txt":
         return PlainTextResponse(to_txt(resultado))
     if formato == "srt":

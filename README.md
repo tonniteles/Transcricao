@@ -205,7 +205,9 @@ python transcrever.py reuniao.mp3 --speakers 2          # número de locutores c
 uvicorn app.api:app --host 127.0.0.1 --port 8000
 ```
 
-Documentação interativa: http://127.0.0.1:8000/docs
+Documentação interativa: http://127.0.0.1:8000/docs (botão **Authorize** para informar o token)
+
+A API só sobe com o arquivo de tokens criado — veja [Clientes e tokens](#clientes-e-tokens).
 
 📘 **Guia completo de consumo da API** (endpoints, parâmetros, respostas, erros e exemplos em
 curl, Python, JavaScript e PHP): [docs/API.md](docs/API.md)
@@ -213,15 +215,17 @@ curl, Python, JavaScript e PHP): [docs/API.md](docs/API.md)
 Windows (PowerShell):
 
 ```powershell
-curl.exe -F "arquivo=@reuniao.mp3" -F "num_speakers=2" http://127.0.0.1:8000/transcrever
-curl.exe -F "arquivo=@reuniao.mp3" -F "formato=txt" http://127.0.0.1:8000/transcrever
+$TOKEN = "seu_token_aqui"
+curl.exe -H "Authorization: Bearer $TOKEN" -F "arquivo=@reuniao.mp3" -F "num_speakers=2" http://127.0.0.1:8000/transcrever
+curl.exe -H "Authorization: Bearer $TOKEN" -F "arquivo=@reuniao.mp3" -F "formato=txt" http://127.0.0.1:8000/transcrever
 ```
 
 Linux:
 
 ```bash
-curl -F "arquivo=@reuniao.mp3" -F "num_speakers=2" http://127.0.0.1:8000/transcrever
-curl -F "arquivo=@reuniao.mp3" -F "formato=txt" http://127.0.0.1:8000/transcrever
+TOKEN="seu_token_aqui"
+curl -H "Authorization: Bearer $TOKEN" -F "arquivo=@reuniao.mp3" -F "num_speakers=2" http://127.0.0.1:8000/transcrever
+curl -H "Authorization: Bearer $TOKEN" -F "arquivo=@reuniao.mp3" -F "formato=txt" http://127.0.0.1:8000/transcrever
 ```
 
 Campos do formulário (`POST /transcrever`):
@@ -249,6 +253,34 @@ Exemplo de resposta JSON:
 }
 ```
 
+### Clientes e tokens
+
+Só quem tem um token cadastrado em `tokens.json` (raiz do projeto) pode usar `POST /transcrever`.
+O arquivo é uma lista com o nome do cliente e o token dele:
+
+```json
+[
+  { "cliente": "sistema-atendimento", "token": "..." },
+  { "cliente": "equipe-juridico", "token": "..." }
+]
+```
+
+Para cadastrar um cliente, gere o token com o comando abaixo (cria o `tokens.json` se não
+existir, com permissão `600`) e entregue o token ao cliente por um canal seguro:
+
+```bash
+python -m app.auth novo sistema-atendimento
+```
+
+- **Revogar:** apague o item do cliente no `tokens.json`.
+- Adicionar ou remover clientes **não exige reiniciar** a API: o arquivo é relido quando muda.
+  Se ele for salvo com erro (JSON inválido), a API mantém a lista anterior e registra o erro no log.
+- Sem `tokens.json` (ou com ele vazio/inválido) a API **não sobe** — o erro aparece no log.
+- O `tokens.json` está no `.gitignore`; o modelo versionado é o `tokens.example.json`.
+- Cada transcrição é registrada no log com o nome do cliente (`journalctl -u trascricao`).
+- O serviço roda como o usuário `gigalink`: crie o arquivo com esse usuário (ou ajuste o dono
+  com `sudo chown gigalink: /opt/trascricao/tokens.json`).
+
 ## Rodar como serviço (Linux / systemd)
 
 O arquivo [`deploy/trascricao.service`](deploy/trascricao.service) sobe a API automaticamente no
@@ -273,8 +305,9 @@ curl http://127.0.0.1:8000/health    # deve retornar "modelos_carregados": true
 
 > Pare o `uvicorn` que estiver rodando no terminal antes de iniciar o serviço (mesma porta 8000).
 > O serviço escuta em `0.0.0.0` (acessível pela rede em `http://<IP_DO_SERVIDOR>:8000`).
-> Libere a porta 8000 no firewall se houver um (ex.: `sudo ufw allow 8000/tcp`). A API não tem
-> autenticação — use só em rede confiável. Para restringir ao acesso local, troque
+> Libere a porta 8000 no firewall se houver um (ex.: `sudo ufw allow 8000/tcp`). A API exige
+> token ([Clientes e tokens](#clientes-e-tokens)), mas trafega em HTTP puro — fora da rede local,
+> use um proxy com HTTPS na frente. Para restringir ao acesso local, troque
 > `--host 0.0.0.0` por `--host 127.0.0.1` no `ExecStart`.
 
 ## Configuração (`.env`)
@@ -285,6 +318,8 @@ curl http://127.0.0.1:8000/health    # deve retornar "modelos_carregados": true
 | `COMPUTE_TYPE` | `float16` | `int8_float16` economiza VRAM |
 | `WHISPER_LANGUAGE` | `pt` | vazio = detecção automática (não use `LANGUAGE`: no Linux é a variável de locale) |
 | `DIARIZATION_MODEL` | `pyannote/speaker-diarization-community-1` | ou `pyannote/speaker-diarization-3.1` |
+| `MAX_UPLOAD_MB` | `500` | tamanho máximo do upload na API (acima disso: `413`) |
+| `TOKENS_FILE` | `tokens.json` na raiz do projeto | caminho do arquivo de clientes autorizados (use caminho absoluto) |
 
 ### VRAM da RTX 3050
 
