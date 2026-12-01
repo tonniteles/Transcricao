@@ -342,7 +342,7 @@ O mesmo vale para a instalação do PyTorch: troque `-r requirements.txt` por
 ### `HF_TOKEN não definido no .env`
 
 Copie `.env.example` para `.env` na pasta do projeto e preencha `HF_TOKEN=hf_...`.
-Rode o `uvicorn` / `transcrever.py` **a partir da pasta do projeto** (o `.env` é lido do diretório atual).
+O `.env` é lido da pasta do projeto (ao lado de `transcrever.py`), de qualquer diretório em que você rode o `uvicorn` / `transcrever.py`.
 
 ### `sudo: unable to resolve host <nome>`
 
