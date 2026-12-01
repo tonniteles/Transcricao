@@ -341,6 +341,70 @@ DIAS=36500 deploy/gerar_certificados.sh              # outra validade (100 anos)
 - Em uso pelo terminal (`uvicorn` manual, sem o serviço) a API continua em HTTP; para HTTPS
   acrescente `--ssl-keyfile certs/servidor.key --ssl-certfile certs/servidor.crt`.
 
+### Segurança com IP público
+
+Checklist para expor a API na internet. As defesas da própria API (token, limites de upload,
+duração e fila, HTTPS) já vêm ativas; os itens abaixo são do servidor.
+
+#### Firewall (ufw)
+
+Se os clientes têm IP fixo, libere a porta **só para eles** — é a proteção mais forte:
+
+```bash
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow OpenSSH                       # não perca o acesso SSH ao ativar o firewall!
+sudo ufw allow from 203.0.113.10 to any port 8000 proto tcp   # cliente A
+sudo ufw allow from 198.51.100.0/24 to any port 8000 proto tcp # rede do cliente B
+sudo ufw enable
+sudo ufw status numbered
+```
+
+Se os clientes podem vir de qualquer lugar, libere a porta para todos e limite novas conexões
+por IP (o `limit` bloqueia temporariamente quem abrir 6+ conexões em 30 s):
+
+```bash
+sudo ufw limit 8000/tcp
+```
+
+Para revogar uma regra: `sudo ufw status numbered` e `sudo ufw delete <número>`.
+
+> O SSH também fica exposto: prefira login por chave (`PasswordAuthentication no` em
+> `/etc/ssh/sshd_config`) e, se possível, restrinja-o aos IPs da administração
+> (`sudo ufw allow from <IP_ADMIN> to any port 22 proto tcp` no lugar de `ufw allow OpenSSH`).
+
+#### Bloqueio automático de quem erra o token (fail2ban)
+
+Toda requisição recusada é registrada no log com o IP de origem
+(`acesso_negado motivo=token ip=...`, `recusado motivo=tamanho|fila_cheia ...`), e as transcrições
+com IP, cliente e arquivo. O fail2ban usa essas linhas para bloquear por 1 h o IP que errar o
+token 10 vezes em 10 minutos:
+
+```bash
+sudo apt install -y fail2ban
+sudo cp /opt/transcricao/deploy/fail2ban/transcricao-filter.conf /etc/fail2ban/filter.d/transcricao.conf
+sudo cp /opt/transcricao/deploy/fail2ban/transcricao-jail.conf   /etc/fail2ban/jail.d/transcricao.conf
+sudo systemctl restart fail2ban
+
+sudo fail2ban-client status transcricao              # IPs bloqueados
+sudo fail2ban-client set transcricao unbanip <IP>    # desbloquear
+journalctl -u transcricao | grep acesso_negado       # tentativas registradas
+```
+
+Ajuste `maxretry`, `findtime`, `bantime` e `ignoreip` (seus IPs, que nunca devem ser bloqueados)
+em `/etc/fail2ban/jail.d/transcricao.conf`.
+
+#### Arquivos sensíveis e atualizações
+
+```bash
+chmod 600 /opt/transcricao/.env /opt/transcricao/tokens.json   # HF_TOKEN e tokens dos clientes
+```
+
+- Mantenha o sistema e o **ffmpeg** atualizados (`sudo apt update && sudo apt upgrade`): ele
+  processa arquivos enviados pelos clientes.
+- Verifique vulnerabilidades conhecidas nas dependências Python de tempos em tempos:
+  `.venv/bin/python -m pip install pip-audit && .venv/bin/python -m pip_audit`.
+
 ### Migrando de `trascricao` para `transcricao`
 
 Versões anteriores usavam o nome `trascricao` (serviço e pasta `/opt/trascricao`). Para migrar

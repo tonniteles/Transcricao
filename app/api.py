@@ -38,18 +38,32 @@ NAO_AUTORIZADO = "Token ausente ou inválido."
 CABECALHO_401 = {"WWW-Authenticate": "Bearer"}
 
 
+def _ip(request: Request) -> str:
+    return request.client.host if request.client else "-"
+
+
+def _nome(arquivo: str | None) -> str:
+    """Nome do arquivo seguro para o log (sem quebras de linha forjando linhas falsas)."""
+    return repr((arquivo or "")[:120])
+
+
 @app.middleware("http")
 async def barrar_antes_do_upload(request: Request, call_next):
     """Recusa token inválido, arquivo grande e fila cheia ANTES de receber o corpo da requisição."""
     if request.method == "POST" and request.url.path in ROTAS_PROTEGIDAS:
         esquema, _, token = request.headers.get("authorization", "").partition(" ")
-        if esquema.lower() != "bearer" or estado["tokens"].cliente(token.strip()) is None:
+        cliente = estado["tokens"].cliente(token.strip()) if esquema.lower() == "bearer" else None
+        if cliente is None:
+            # Formato fixo: usado pelo filtro do fail2ban (deploy/fail2ban)
+            log.warning("acesso_negado motivo=token ip=%s", _ip(request))
             return JSONResponse(status_code=401, content={"detail": NAO_AUTORIZADO}, headers=CABECALHO_401)
 
         tamanho = request.headers.get("content-length")
         if tamanho is None:
+            log.warning("recusado motivo=sem_content_length ip=%s cliente=%s", _ip(request), cliente)
             return JSONResponse(status_code=411, content={"detail": "Header Content-Length obrigatório."})
         if not tamanho.isdigit() or int(tamanho) > LIMITE_BYTES:
+            log.warning("recusado motivo=tamanho ip=%s cliente=%s bytes=%s", _ip(request), cliente, tamanho[:20])
             return JSONResponse(
                 status_code=413,
                 content={"detail": f"Arquivo maior que o limite de {settings.max_upload_mb} MB."},
@@ -58,6 +72,7 @@ async def barrar_antes_do_upload(request: Request, call_next):
         # Cada requisição na fila guarda o arquivo em disco até ser processada: limita quantas
         # podem estar em andamento (processando + aguardando a GPU) ao mesmo tempo
         if estado["em_andamento"] >= settings.max_fila:
+            log.warning("recusado motivo=fila_cheia ip=%s cliente=%s", _ip(request), cliente)
             return JSONResponse(
                 status_code=503,
                 content={"detail": "Servidor ocupado: fila de processamento cheia. Tente novamente em instantes."},
@@ -85,6 +100,7 @@ def health():
 
 @app.post("/transcrever")
 async def transcrever(
+    request: Request,
     arquivo: UploadFile = File(...),
     idioma: str | None = Form(None),
     num_speakers: int | None = Form(None),
@@ -106,10 +122,14 @@ async def transcrever(
             caminho, idioma, num_speakers, min_speakers, max_speakers,
         )
     except ValueError as e:
-        log.warning("cliente=%s arquivo=%s erro=%s", cliente, arquivo.filename, e)
+        log.warning(
+            "ip=%s cliente=%s arquivo=%s erro=%r", _ip(request), cliente, _nome(arquivo.filename), str(e)
+        )
         raise HTTPException(status_code=400, detail=str(e))
     except GpuSemMemoria as e:
-        log.error("cliente=%s arquivo=%s GPU sem memória: %s", cliente, arquivo.filename, e)
+        log.error(
+            "ip=%s cliente=%s arquivo=%s GPU sem memória: %s", _ip(request), cliente, _nome(arquivo.filename), e
+        )
         raise HTTPException(
             status_code=503,
             detail="GPU sem memória para processar este áudio. Tente novamente em instantes; "
@@ -118,7 +138,10 @@ async def transcrever(
         )
     except Exception:
         codigo = uuid.uuid4().hex[:8]
-        log.exception("cliente=%s arquivo=%s erro interno codigo=%s", cliente, arquivo.filename, codigo)
+        log.exception(
+            "ip=%s cliente=%s arquivo=%s erro interno codigo=%s",
+            _ip(request), cliente, _nome(arquivo.filename), codigo,
+        )
         raise HTTPException(
             status_code=500,
             detail=f"Erro interno ao processar o áudio (código {codigo}). "
@@ -128,8 +151,8 @@ async def transcrever(
         os.remove(caminho)
 
     log.info(
-        "cliente=%s arquivo=%s duracao=%ss processamento=%ss",
-        cliente, arquivo.filename, resultado["duracao"], resultado["tempo_processamento"],
+        "ip=%s cliente=%s arquivo=%s duracao=%ss processamento=%ss",
+        _ip(request), cliente, _nome(arquivo.filename), resultado["duracao"], resultado["tempo_processamento"],
     )
     if formato == "txt":
         return PlainTextResponse(to_txt(resultado))
