@@ -1,10 +1,31 @@
+import gc
 import threading
 import time
+
+import torch
 
 from app.audio import SAMPLE_RATE, carregar_audio
 from app.diarizer import Diarizador
 from app.merge import juntar
 from app.transcriber import Transcritor
+
+
+class GpuSemMemoria(Exception):
+    """A GPU ficou sem memória durante o processamento."""
+
+
+def _falta_de_memoria(e: Exception) -> bool:
+    # torch levanta OutOfMemoryError; CTranslate2/cuBLAS/cuDNN levantam RuntimeError com o texto
+    if isinstance(e, torch.cuda.OutOfMemoryError):
+        return True
+    msg = str(e).lower()
+    return isinstance(e, RuntimeError) and ("out of memory" in msg or "alloc_failed" in msg)
+
+
+def _liberar_vram() -> None:
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 class Processador:
@@ -26,8 +47,14 @@ class Processador:
         audio = carregar_audio(caminho)
         with self._lock:
             inicio = time.perf_counter()
-            palavras, idioma_detectado = self.transcritor.transcrever(audio, idioma)
-            turnos = self.diarizador.diarizar(audio, num_speakers, min_speakers, max_speakers)
+            try:
+                palavras, idioma_detectado = self.transcritor.transcrever(audio, idioma)
+                turnos = self.diarizador.diarizar(audio, num_speakers, min_speakers, max_speakers)
+            except Exception as e:
+                if _falta_de_memoria(e):
+                    _liberar_vram()  # ainda dentro do lock: a próxima requisição encontra a VRAM livre
+                    raise GpuSemMemoria(str(e)) from e
+                raise
             tempo = time.perf_counter() - inicio
 
         falas = juntar(palavras, turnos)

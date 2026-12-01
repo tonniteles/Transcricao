@@ -167,7 +167,8 @@ Os erros seguem o padrão do FastAPI: corpo JSON com o campo `detail`.
 | `411 Length Required` | Requisição sem o header `Content-Length` (envio em *chunked*). Os clientes HTTP comuns enviam esse header automaticamente em uploads de arquivo. | `"Header Content-Length obrigatório."` |
 | `413 Content Too Large` | Corpo da requisição maior que o limite do servidor (`MAX_UPLOAD_MB`, padrão 500 MB). | `"Arquivo maior que o limite de 500 MB."` |
 | `422 Unprocessable Entity` | Campo obrigatório ausente (`arquivo`) ou com tipo/valor inválido (ex.: `formato=pdf`, `num_speakers=abc`). | lista de erros de validação |
-| `500 Internal Server Error` | Falha interna (ex.: falta de memória na GPU, biblioteca CUDA ausente). Ver logs: `journalctl -u trascricao -f`. | `"Internal Server Error"` |
+| `500 Internal Server Error` | Falha interna inesperada (ex.: biblioteca CUDA ausente, ffmpeg não instalado no servidor). O `detail` traz um **código** que aparece no log do servidor junto com o erro completo (`journalctl -u trascricao \| grep <código>`). | `"Erro interno ao processar o áudio (código 3f9a1c2e). Informe esse código ao administrador."` |
+| `503 Service Unavailable` | A GPU ficou sem memória. A memória é liberada automaticamente; tente de novo após o tempo do header `Retry-After` (30 s). Se persistir, o áudio pode ser longo demais para a GPU. | `"GPU sem memória para processar este áudio. ..."` |
 
 Exemplo de `422`:
 
@@ -360,7 +361,7 @@ foreach ($resultado["falas"] as $f) {
 ## Boas práticas
 
 1. **Informe `num_speakers` sempre que souber** — é o que mais melhora a diarização.
-2. **Ajuste o timeout do cliente** (≥ 10 min) e trate `400`/`401`/`413`/`422`/`500` separadamente.
+2. **Ajuste o timeout do cliente** (≥ 10 min) e trate `400`/`401`/`413`/`422`/`500`/`503` separadamente (só `503` vale repetir automaticamente).
 3. **Verifique `GET /health`** antes de enviar lotes, especialmente logo após reiniciar o serviço.
 4. **Envie arquivos em sequência** em processamentos em lote — a API já serializa o uso da GPU,
    então paralelizar no cliente não acelera e só aumenta o tempo de espera de cada requisição.

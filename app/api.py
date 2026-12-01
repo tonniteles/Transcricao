@@ -1,6 +1,7 @@
 import logging
 import os
 import tempfile
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -13,7 +14,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.auth import Tokens
 from app.config import settings
 from app.formatters import to_srt, to_txt
-from app.pipeline import Processador
+from app.pipeline import GpuSemMemoria, Processador
 
 log = logging.getLogger("uvicorn.error")
 estado: dict = {}
@@ -92,6 +93,22 @@ async def transcrever(
     except ValueError as e:
         log.warning("cliente=%s arquivo=%s erro=%s", cliente, arquivo.filename, e)
         raise HTTPException(status_code=400, detail=str(e))
+    except GpuSemMemoria as e:
+        log.error("cliente=%s arquivo=%s GPU sem memória: %s", cliente, arquivo.filename, e)
+        raise HTTPException(
+            status_code=503,
+            detail="GPU sem memória para processar este áudio. Tente novamente em instantes; "
+                   "se persistir, envie um áudio mais curto ou avise o administrador.",
+            headers={"Retry-After": "30"},
+        )
+    except Exception:
+        codigo = uuid.uuid4().hex[:8]
+        log.exception("cliente=%s arquivo=%s erro interno codigo=%s", cliente, arquivo.filename, codigo)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Erro interno ao processar o áudio (código {codigo}). "
+                   "Informe esse código ao administrador.",
+        )
     finally:
         os.remove(caminho)
 
